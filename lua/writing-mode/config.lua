@@ -1,0 +1,76 @@
+-- Default options, merged with the user's and validated
+-- HELP: :help vim.tbl_deep_extend(), :help vim.validate()
+
+local M = {}
+
+---@class writing-mode.Config
+---@field default_lang string|false Language of documents that don't declare one; false keeps 'spelllang'
+---@field movement boolean Up and Down follow visible rows
+---@field completion boolean Keep completion and auto-pairs quiet in prose
+---@field ignore string[] Extra Lua patterns for text that is not checked for typos
+---@field project_spell_dir string|false Folder with the project's word lists; false turns them off
+
+-- Same fields, all optional: what the user passes to setup()
+---@class writing-mode.Opts
+---@field default_lang? string|false
+---@field movement? boolean
+---@field completion? boolean
+---@field ignore? string[]
+---@field project_spell_dir? string|false
+
+---@type writing-mode.Config
+M.defaults = {
+  default_lang = false,
+  movement = true,
+  completion = true,
+  ignore = {},
+  project_spell_dir = ".spell",
+}
+
+-- Current options, read by the other modules. Defaults until setup() is called
+---@type writing-mode.Config
+M.options = vim.deepcopy(M.defaults)
+
+---@param v any
+---@return boolean
+local function is_name_or_false(v)
+  return v == false or (type(v) == "string" and v ~= "")
+end
+
+---@param v any
+---@return boolean
+local function is_pattern_list(v)
+  if not vim.islist(v) then
+    return false
+  end
+  for _, pattern in ipairs(v) do
+    -- Try each pattern now: a broken one would otherwise fail later, while writing
+    if type(pattern) ~= "string" or pattern == "" or not pcall(string.find, "", pattern) then
+      return false
+    end
+  end
+  return true
+end
+
+---@param cfg writing-mode.Config
+local function validate(cfg)
+  vim.validate("default_lang", cfg.default_lang, is_name_or_false, 'a language code such as "es", or false')
+  vim.validate("movement", cfg.movement, "boolean")
+  vim.validate("completion", cfg.completion, "boolean")
+  vim.validate("ignore", cfg.ignore, is_pattern_list, "a list of valid Lua patterns")
+  vim.validate("project_spell_dir", cfg.project_spell_dir, is_name_or_false, "a folder name or false")
+end
+
+--- Merge user options over the defaults, validate them and store them in M.options
+---@param opts? writing-mode.Opts
+---@return writing-mode.Config
+function M.setup(opts)
+  vim.validate("opts", opts, "table", true)
+  -- deepcopy so the merge never shares (and later mutates) the defaults' nested tables
+  local cfg = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
+  validate(cfg)
+  M.options = cfg
+  return cfg
+end
+
+return M
