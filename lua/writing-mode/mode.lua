@@ -1,0 +1,170 @@
+-- The writing mode of a buffer: turns it on and off, and sets the window options that wrap its paragraphs
+-- HELP: :help local-options, :help vim.wo
+
+local M = {}
+
+-- Set in every window that shows the buffer
+local window_options = {
+  wrap = true,
+  linebreak = true, -- wrap between words, not in the middle of one
+  breakindent = true, -- keep the paragraph's indent in the wrapped rows
+  breakindentopt = "list:-1", -- in lists, line the wrapped rows up with the item's text ('formatlistpat')
+  smoothscroll = true, -- scroll by row: a paragraph can be taller than the window
+}
+
+---@class writing-mode.State
+---@field active boolean
+---@field original? table<string, any> Window options from before the mode; nil until a window shows the buffer
+---@field restored table<integer, true> Windows that already have the original options back
+
+---@type table<integer, writing-mode.State>
+local states = {}
+
+---@param buf? integer
+---@return integer
+local function resolve(buf)
+  vim.validate("buf", buf, "number", true)
+  if buf == nil or buf == 0 then
+    return vim.api.nvim_get_current_buf()
+  end
+  return buf
+end
+
+---@param win integer
+---@return table<string, any>
+local function read_options(win)
+  local values = {}
+  for name in pairs(window_options) do
+    values[name] = vim.wo[win][0][name]
+  end
+  return values
+end
+
+-- [0] sets the value for this buffer only: the next buffer opened in the window doesn't get it
+---@param win integer
+---@param values table<string, any>
+local function write_options(win, values)
+  for name, value in pairs(values) do
+    vim.wo[win][0][name] = value
+  end
+end
+
+---@param state writing-mode.State
+---@param win integer
+local function apply(state, win)
+  -- Saved only once: a split copies the mode's options, so they are not the original ones there
+  state.original = state.original or read_options(win)
+  write_options(win, window_options)
+end
+
+---@param state writing-mode.State
+---@param win integer
+local function restore(state, win)
+  if state.original then
+    write_options(win, state.original)
+  end
+  state.restored[win] = true
+end
+
+--- Whether writing mode is on in a buffer
+---@param buf? integer Current buffer by default
+---@return boolean
+function M.is_active(buf)
+  local state = states[resolve(buf)]
+  return state ~= nil and state.active
+end
+
+---@param buf? integer Current buffer by default
+function M.enable(buf)
+  buf = resolve(buf)
+  if M.is_active(buf) then
+    return
+  end
+  local state = { active = true, restored = {} }
+  -- First, because it fails on an invalid buffer. For statuslines
+  vim.b[buf].writing_mode = true
+  states[buf] = state
+
+  -- The current window goes first, so its options are the ones saved
+  local current = vim.api.nvim_get_current_win()
+  if vim.api.nvim_win_get_buf(current) == buf then
+    apply(state, current)
+  end
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    if win ~= current then
+      apply(state, win)
+    end
+  end
+end
+
+---@param buf? integer Current buffer by default
+function M.disable(buf)
+  buf = resolve(buf)
+  local state = states[buf]
+  if not (state and state.active) then
+    return
+  end
+  state.active = false
+  vim.b[buf].writing_mode = nil
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    restore(state, win)
+  end
+end
+
+---@param buf? integer Current buffer by default
+function M.toggle(buf)
+  if M.is_active(buf) then
+    M.disable(buf)
+  else
+    M.enable(buf)
+  end
+end
+
+-- The buffer has just been shown in the current window
+---@param buf integer
+local function on_shown(buf)
+  local state = states[buf]
+  if not state then
+    return
+  end
+  local win = vim.api.nvim_get_current_win()
+  if state.active then
+    apply(state, win)
+  elseif not state.restored[win] then
+    -- Neovim remembers a buffer's window options. A window that was showing another buffer when the mode ended
+    -- brings the mode's options back here
+    if vim.deep_equal(read_options(win), window_options) then
+      restore(state, win)
+    end
+    state.restored[win] = true
+  end
+end
+
+--- Follow the buffers in writing mode as they are shown in windows and deleted
+function M.setup()
+  local group = vim.api.nvim_create_augroup("writing-mode.mode", { clear = true })
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    desc = "Apply writing mode to new windows",
+    callback = function(args)
+      on_shown(args.buf)
+    end,
+  })
+  -- :bdelete keeps the buffer number, so without this the mode would still be on after reopening the file
+  vim.api.nvim_create_autocmd("BufDelete", {
+    group = group,
+    desc = "End writing mode in deleted buffers",
+    callback = function(args)
+      M.disable(args.buf)
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    group = group,
+    desc = "Forget wiped out buffers",
+    callback = function(args)
+      states[args.buf] = nil
+    end,
+  })
+end
+
+return M
