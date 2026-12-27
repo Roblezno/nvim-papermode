@@ -5,7 +5,7 @@ local M = {}
 
 ---@class writing-mode.Config
 ---@field default_lang string|false Language of documents that don't declare one; false keeps 'spelllang'
----@field movement boolean Up and Down follow visible rows
+---@field movement boolean Alt with h, j, k, l, 0, ^, $ and dd works on visible rows
 ---@field completion boolean Keep completion and auto-pairs quiet in prose
 ---@field ignore string[] Extra Lua patterns for text that is not checked for typos
 ---@field project_spell_dir string|false Folder with the project's word lists; false turns them off

@@ -1,6 +1,8 @@
 -- The writing mode of a buffer: turns it on and off, and sets the window options that wrap its paragraphs
 -- HELP: :help local-options, :help vim.wo
 
+local movement = require("writing-mode.movement")
+
 local M = {}
 
 -- Set in every window that shows the buffer
@@ -95,6 +97,7 @@ function M.enable(buf)
       apply(state, win)
     end
   end
+  movement.attach(buf)
 end
 
 ---@param buf? integer Current buffer by default
@@ -109,6 +112,7 @@ function M.disable(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     restore(state, win)
   end
+  movement.detach(buf)
 end
 
 ---@param buf? integer Current buffer by default
@@ -162,6 +166,8 @@ function M.setup()
     group = group,
     desc = "Forget wiped out buffers",
     callback = function(args)
+      -- An unlisted buffer gets here without BufDelete
+      M.disable(args.buf)
       states[args.buf] = nil
     end,
   })
