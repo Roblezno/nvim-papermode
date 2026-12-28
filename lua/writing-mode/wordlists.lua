@@ -1,0 +1,165 @@
+-- The accepted words of a document: a personal list, where zg adds words, and the list of its project, where 2zg does.
+-- Neovim keeps each one in a text file, and reads the words from a compiled copy next to it
+-- HELP: :help 'spellfile', :help zg, :help :mkspell
+
+local config = require("writing-mode.config")
+
+local M = {}
+
+---@class writing-mode.WordlistsState
+---@field original string 'spellfile' from before the mode
+---@field own string? The user's own 'spellfile'; nil if there is none, and the default list is used
+---@field applied? string Last lists set here
+
+---@type table<integer, writing-mode.WordlistsState>
+local attached = {}
+
+-- Lists that couldn't be compiled, to say it only once
+local failed = {} ---@type table<string, true>
+
+---@param message string
+local function warn(message)
+  vim.notify("WritingMode: " .. message, vim.log.levels.WARN)
+end
+
+--- The list that Neovim uses by itself when 'spellfile' is empty
+---@param language? string
+---@return string?
+local function default_list(language)
+  return language and vim.fs.joinpath(vim.fn.stdpath("data"), "site/spell", language .. ".utf-8.add")
+end
+
+--- A path as 'spellfile' wants it, where commas separate files
+---@param path string
+---@return string
+local function escape(path)
+  return (path:gsub(",", "\\,"))
+end
+
+---@param spellfile string
+---@return string[] paths
+local function split(spellfile)
+  local paths = {}
+  for path in vim.gsplit(spellfile:gsub("\\,", "\0"), ",", { plain = true, trimempty = true }) do
+    table.insert(paths, vim.fs.normalize((path:gsub("%z", ","))))
+  end
+  return paths
+end
+
+--- The folder of the project's lists: the closest one, in the folder of the document or in the ones above it
+---@param buf integer
+---@return string?
+local function project_folder(buf)
+  local name = config.options.project_spell_dir
+  if not name then
+    return nil
+  end
+  local file = vim.api.nvim_buf_get_name(buf)
+  local start = file ~= "" and vim.fs.dirname(file) or vim.fn.getcwd()
+  return vim.fs.find(name, { path = start, upward = true, type = "directory" })[1]
+end
+
+---@param path string
+---@return boolean
+local function is_outdated(path)
+  local list, compiled = vim.uv.fs_stat(path), vim.uv.fs_stat(path .. ".spl")
+  if not list then
+    return false
+  elseif not compiled then
+    return true
+  end
+  local a, b = list.mtime, compiled.mtime
+  return a.sec > b.sec or (a.sec == b.sec and a.nsec > b.nsec)
+end
+
+--- Compile the lists that have changed outside Neovim, such as after a pull
+---@param spellfile string
+---@return boolean changed
+local function compile(spellfile)
+  local changed = false
+  for _, path in ipairs(split(spellfile)) do
+    if not failed[path] and is_outdated(path) then
+      if pcall(vim.api.nvim_command, "silent mkspell! " .. vim.fn.fnameescape(path)) then
+        changed = true
+      else
+        failed[path] = true
+        warn(("the word list %s could not be compiled, so its words may be marked as typos"):format(path))
+      end
+    end
+  end
+  return changed
+end
+
+---@param buf integer
+---@param spellfile string
+---@return boolean ok
+local function set_spellfile(buf, spellfile)
+  -- Neovim only takes the characters of 'isfname' in these paths, which leaves out most accented letters. It checks them
+  -- when the option is set and not later, so any character is allowed just for that moment
+  local isfname, eventignore = vim.o.isfname, vim.o.eventignore
+  vim.o.eventignore = "all"
+  vim.o.isfname = "1-255"
+  local ok = pcall(vim.api.nvim_set_option_value, "spellfile", spellfile, { buf = buf })
+  vim.o.isfname = isfname
+  vim.o.eventignore = eventignore
+  return ok
+end
+
+--- Start managing the lists of a buffer
+---@param buf integer
+---@param languages string[] The ones it was checked in before the mode
+function M.attach(buf, languages)
+  if attached[buf] then
+    return
+  end
+  local original = vim.bo[buf].spellfile
+  -- After a first zg Neovim fills the option with its default list. That is not a choice of the user, and it can be in
+  -- another language
+  local is_own = original ~= "" and original ~= default_list(languages[1])
+  attached[buf] = { original = original, own = is_own and original or nil }
+end
+
+--- Use the lists for some languages, compiled again if needed
+---@param buf integer
+---@param languages string[] In the order of 'spelllang'. Words are added to the lists of the first one
+---@param force? boolean Set them even if they are the last ones set here
+function M.update(buf, languages, force)
+  local state = attached[buf]
+  local lists = {}
+  local personal = default_list(languages[1])
+  if state.own then
+    table.insert(lists, state.own)
+  elseif personal then
+    -- Neovim only creates the folder when it chooses the file itself
+    vim.fn.mkdir(vim.fs.dirname(personal), "p")
+    table.insert(lists, escape(personal))
+  end
+  local folder = project_folder(buf)
+  for _, language in ipairs(folder and languages or {}) do
+    table.insert(lists, escape(vim.fs.joinpath(folder, language .. ".utf-8.add")))
+  end
+
+  local spellfile = table.concat(lists, ",")
+  -- Before setting the option, which is when Neovim reads the compiled files
+  local changed = compile(spellfile)
+  if spellfile == state.applied and not changed and not force then
+    return
+  end
+  state.applied = spellfile
+  if not set_spellfile(buf, spellfile) then
+    warn(("Neovim doesn't accept these word lists: %s"):format(spellfile))
+  end
+end
+
+--- Give a buffer its previous lists back
+---@param buf integer
+function M.detach(buf)
+  local state = attached[buf]
+  if not state then
+    return
+  end
+  attached[buf] = nil
+  set_spellfile(buf, state.original)
+end
+
+return M

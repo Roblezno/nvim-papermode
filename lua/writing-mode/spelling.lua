@@ -3,6 +3,7 @@
 -- HELP: :help spell, :help 'spelllang'
 
 local config = require("writing-mode.config")
+local wordlists = require("writing-mode.wordlists")
 
 local M = {}
 
@@ -52,18 +53,28 @@ local function to_spelllang(lang)
   return table.concat(names, ",")
 end
 
+--- The languages of a 'spelllang', without their regions
+---@param spelllang string
+---@return string[]
+local function languages_of(spelllang)
+  local languages = {}
+  for name in vim.gsplit(spelllang, ",", { plain = true, trimempty = true }) do
+    local language = name:gsub("_%w%w$", "")
+    -- cjk is not a language but a setting, and a name can also be a dictionary file
+    if name ~= "cjk" and not name:find("%.spl$") and not vim.tbl_contains(languages, language) then
+      table.insert(languages, language)
+    end
+  end
+  return languages
+end
+
 ---@param spelllang string
 ---@return string[] missing Languages without a dictionary
 local function without_dictionary(spelllang)
-  return vim.tbl_filter(function(name)
-    -- cjk is not a language but a setting, and a name can also be a dictionary file
-    if name == "cjk" or name:find("%.spl$") then
-      return false
-    end
-    local file = "spell/" .. name:gsub("_%w%w$", "")
-    return #vim.api.nvim_get_runtime_file(file .. ".utf-8.spl", false) == 0
-      and #vim.api.nvim_get_runtime_file(file .. ".ascii.spl", false) == 0
-  end, vim.split(spelllang, ",", { plain = true, trimempty = true }))
+  return vim.tbl_filter(function(language)
+    return #vim.api.nvim_get_runtime_file("spell/" .. language .. ".utf-8.spl", false) == 0
+      and #vim.api.nvim_get_runtime_file("spell/" .. language .. ".ascii.spl", false) == 0
+  end, languages_of(spelllang))
 end
 
 -- Without a dictionary nothing is marked, which looks the same as a document without typos
@@ -84,24 +95,24 @@ local function warn_if_missing(buf, spelllang)
   end)
 end
 
---- Set the language that the document should be checked in now
+--- Set the language that the document should be checked in now, and its word lists
 ---@param buf integer
----@param force? boolean Set it even if it is the last one set here
+---@param force? boolean Set them even if they are the last ones set here
 ---@return boolean ok
 local function refresh(buf, force)
   local state = attached[buf]
   local lang = state.chosen or declared_lang(buf) or config.options.default_lang
   local spelllang = lang and to_spelllang(lang) or state.original
   -- When the document's language is the same, a 'spelllang' that the user has changed meanwhile is kept
-  if spelllang == state.applied and not force then
-    return true
+  if spelllang ~= state.applied or force then
+    -- pcall: Neovim raises an error when the name has characters that are not allowed
+    if not pcall(vim.api.nvim_set_option_value, "spelllang", spelllang, { buf = buf }) then
+      return false
+    end
+    state.applied = spelllang
+    warn_if_missing(buf, spelllang)
   end
-  -- pcall: Neovim raises an error when the name has characters that are not allowed
-  if not pcall(vim.api.nvim_set_option_value, "spelllang", spelllang, { buf = buf }) then
-    return false
-  end
-  state.applied = spelllang
-  warn_if_missing(buf, spelllang)
+  wordlists.update(buf, languages_of(spelllang), force)
   return true
 end
 
@@ -117,7 +128,9 @@ function M.attach(buf)
   if attached[buf] then
     return
   end
-  attached[buf] = { original = vim.bo[buf].spelllang }
+  local original = vim.bo[buf].spelllang
+  attached[buf] = { original = original }
+  wordlists.attach(buf, languages_of(original))
   if not refresh(buf) then
     vim.notify(
       ("WritingMode: default_lang is not a valid language: %q"):format(config.options.default_lang),
@@ -126,10 +139,11 @@ function M.attach(buf)
   end
 
   local group = create_group(buf)
-  vim.api.nvim_create_autocmd("BufWritePost", {
+  -- Coming back to Neovim is when a pull can have changed the word lists
+  vim.api.nvim_create_autocmd({ "BufWritePost", "FocusGained" }, {
     group = group,
     buffer = buf,
-    desc = "Follow the language of the document",
+    desc = "Follow the language of the document and the changes in its word lists",
     callback = function()
       refresh(buf)
     end,
@@ -179,7 +193,7 @@ function M.installed()
   return names
 end
 
---- Give a buffer its previous language back
+--- Give a buffer its previous language and word lists back
 ---@param buf integer
 function M.detach(buf)
   local state = attached[buf]
@@ -189,6 +203,7 @@ function M.detach(buf)
   attached[buf] = nil
   vim.api.nvim_del_augroup_by_id(create_group(buf))
   vim.bo[buf].spelllang = state.original
+  wordlists.detach(buf)
 end
 
 return M
