@@ -363,6 +363,28 @@ function M.is_supported(buf)
   return markdown.parser(buf) ~= nil
 end
 
+--- The first line of the paragraph that a line belongs to. A line of anything else, such as a heading, is on its own
+---@param buf integer
+---@param line integer 1-based
+---@return integer
+function M.paragraph_start(buf, line)
+  local source = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local parser = markdown.parser(buf)
+  if parser then
+    for _, block in ipairs(find_blocks(parser, source)) do
+      if block.first <= line and line <= block.last then
+        return block.first
+      end
+    end
+    return line
+  end
+  -- In other documents, such as LaTeX, only blank lines separate paragraphs
+  while line > 1 and source[line]:find("%S") and source[line - 1]:find("%S") do
+    line = line - 1
+  end
+  return line
+end
+
 --- Wrap the paragraphs that have some line in any of the ranges
 ---@param buf integer
 ---@param ranges { [1]: integer, [2]: integer }[] First and last line of each one, 1-based and included
