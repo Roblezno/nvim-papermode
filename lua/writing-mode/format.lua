@@ -1,8 +1,9 @@
 -- Wraps the prose of a markdown document to the configured width. Only the space between words is replaced, so the text
 -- can't change, and the cursor and the marks stay where they were
--- HELP: :help vim.treesitter.get_parser(), :help nvim_buf_set_text()
+-- HELP: :help nvim_buf_set_text()
 
 local config = require("writing-mode.config")
+local markdown = require("writing-mode.markdown")
 
 local M = {}
 
@@ -50,20 +51,6 @@ local function breaks_line_start(text)
     end
   end
   return false
-end
-
----@param buf integer
----@return vim.treesitter.LanguageTree?
-local function markdown_parser(buf)
-  local filetype = vim.bo[buf].filetype
-  local is_markdown = vim.tbl_contains({ "markdown", "quarto", "rmd", "pandoc" }, filetype)
-    or vim.treesitter.language.get_lang(filetype) == "markdown"
-  if not is_markdown then
-    return nil
-  end
-  -- By name, because Quarto has no parser of its own. pcall: Neovim 0.11 raises an error when there is none
-  local ok, parser = pcall(vim.treesitter.get_parser, buf, "markdown")
-  return ok and parser or nil
 end
 
 --- The paragraphs of a document, in order. Headings, tables, code cells and the YAML header are not paragraphs
@@ -125,76 +112,6 @@ local function is_fixed(text)
     or (command ~= nil and block_commands[command] == true)
 end
 
---- Bytes of a text that belong together: code spans, formulas, shortcodes and attributes
----@param text string
----@return { from: integer, to: integer }[]
-local function find_spans(text)
-  local spans = {}
-  local pos = 1
-  while true do
-    local start = text:find("[\\`$({%[%])]", pos)
-    if not start then
-      return spans
-    end
-    local char = text:sub(start, start)
-    local stop ---@type integer?
-    if char == "\\" then
-      -- Skip the escaped character
-      pos = start + 2
-    elseif char == "`" then
-      local ticks = text:match("^`+", start)
-      pos = start + #ticks
-      -- Closed by the same number of backticks
-      local from = pos
-      while not stop do
-        local s, e = text:find("`+", from)
-        if not s then
-          break
-        end
-        if e - s + 1 == #ticks then
-          stop = e
-        end
-        from = e + 1
-      end
-    elseif char == "$" then
-      if text:sub(start, start + 1) == "$$" then
-        _, stop = text:find("$$", start + 2, true)
-        pos = start + 2
-      else
-        pos = start + 1
-        -- Pandoc's rule, which tells a formula from a price: no space inside the dollars, no digit after them
-        if text:find("^%S", pos) then
-          local from = pos
-          while not stop do
-            local s = text:find("$", from, true)
-            if not s then
-              break
-            end
-            if text:find("^[^%s\\]", s - 1) and not text:find("^%d", s + 1) then
-              stop = s
-            end
-            from = s + 1
-          end
-        end
-      end
-    elseif char == "{" then
-      pos = start + 1
-      local before = start > 1 and text:sub(start - 1, start - 1) or ""
-      if text:find("^{{[<%%]", start) then
-        _, stop = text:find("[>%%]}}", start)
-      elseif text:find("^{[#.]", start) or before == "]" or before == ")" or before == "`" then
-        _, stop = text:find("^{[^{}]*}", start)
-      end
-    else
-      pos = start + 1
-    end
-    if stop then
-      table.insert(spans, { from = start, to = stop })
-      pos = stop + 1
-    end
-  end
-end
-
 ---@class writing-mode.Line
 ---@field row integer 0-based line
 ---@field col integer Byte where its text starts
@@ -208,7 +125,7 @@ local function split_words(lines)
   for i, line in ipairs(lines) do
     texts[i] = line.text
   end
-  local spans = find_spans(table.concat(texts, "\n"))
+  local spans = markdown.find_spans(table.concat(texts, "\n"))
 
   local words = {} ---@type writing-mode.Word[]
   local offset = 0 -- of the line, in the joined text
@@ -411,7 +328,7 @@ local function format_blocks(buf, select)
   if not vim.bo[buf].modifiable then
     return false, "the buffer is not modifiable"
   end
-  local parser = markdown_parser(buf)
+  local parser = markdown.parser(buf)
   if not parser then
     return false, "only markdown documents can be formatted"
   end
@@ -443,7 +360,7 @@ end
 ---@param buf integer
 ---@return boolean
 function M.is_supported(buf)
-  return markdown_parser(buf) ~= nil
+  return markdown.parser(buf) ~= nil
 end
 
 --- Wrap the paragraphs that have some line in any of the ranges
