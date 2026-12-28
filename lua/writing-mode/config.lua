@@ -7,7 +7,6 @@ local M = {}
 ---@field width integer Maximum width of the lines of prose, in columns
 ---@field auto_format boolean Wrap prose while typing, and the edited paragraphs on save
 ---@field default_lang string|false Language of documents that don't declare one; false keeps 'spelllang'
----@field movement boolean Alt with h, j, k, l, 0, ^, $ and dd works on visible rows
 ---@field completion boolean Keep completion and auto-pairs quiet in prose
 ---@field ignore string[] Extra Lua patterns for text that is not checked for typos
 ---@field project_spell_dir string|false Folder with the project's word lists; false turns them off
@@ -17,7 +16,6 @@ local M = {}
 ---@field width? integer
 ---@field auto_format? boolean
 ---@field default_lang? string|false
----@field movement? boolean
 ---@field completion? boolean
 ---@field ignore? string[]
 ---@field project_spell_dir? string|false
@@ -27,7 +25,6 @@ M.defaults = {
   width = 100,
   auto_format = true,
   default_lang = false,
-  movement = true,
   completion = true,
   ignore = {},
   project_spell_dir = ".spell",
@@ -69,7 +66,6 @@ local function validate(cfg)
   vim.validate("width", cfg.width, is_width, "a positive whole number")
   vim.validate("auto_format", cfg.auto_format, "boolean")
   vim.validate("default_lang", cfg.default_lang, is_name_or_false, 'a language code such as "es", or false')
-  vim.validate("movement", cfg.movement, "boolean")
   vim.validate("completion", cfg.completion, "boolean")
   vim.validate("ignore", cfg.ignore, is_pattern_list, "a list of valid Lua patterns")
   vim.validate("project_spell_dir", cfg.project_spell_dir, is_name_or_false, "a folder name or false")

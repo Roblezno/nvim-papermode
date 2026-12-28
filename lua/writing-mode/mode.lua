@@ -1,8 +1,8 @@
--- The writing mode of a buffer: turns it on and off, and sets the window options that wrap its paragraphs
+-- The writing mode of a buffer: turns it on and off, and sets the window options that keep its lines readable in
+-- windows narrower than the text
 -- HELP: :help local-options, :help vim.wo
 
 local autoformat = require("writing-mode.autoformat")
-local movement = require("writing-mode.movement")
 
 local M = {}
 
@@ -10,9 +10,9 @@ local M = {}
 local window_options = {
   wrap = true,
   linebreak = true, -- wrap between words, not in the middle of one
-  breakindent = true, -- keep the paragraph's indent in the wrapped rows
+  breakindent = true, -- keep the paragraph's indent in the rows of a wrapped line
   breakindentopt = "list:-1", -- in lists, line the wrapped rows up with the item's text ('formatlistpat')
-  smoothscroll = true, -- scroll by row: a paragraph can be taller than the window
+  smoothscroll = true, -- scroll by row: a document that is not formatted can have very long lines
 }
 
 ---@class writing-mode.State
@@ -98,7 +98,6 @@ function M.enable(buf)
       apply(state, win)
     end
   end
-  movement.attach(buf)
   autoformat.attach(buf)
 end
 
@@ -114,7 +113,6 @@ function M.disable(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     restore(state, win)
   end
-  movement.detach(buf)
   autoformat.detach(buf)
 end
 
