@@ -3,6 +3,7 @@
 -- HELP: :help local-options, :help vim.wo
 
 local autoformat = require("writing-mode.autoformat")
+local ignore = require("writing-mode.ignore")
 local spelling = require("writing-mode.spelling")
 
 local M = {}
@@ -91,6 +92,7 @@ function M.enable(buf)
   states[buf] = state
   -- Before the windows turn 'spell' on, so Neovim doesn't load the dictionary of the previous language
   spelling.attach(buf)
+  ignore.attach(buf)
 
   -- The current window goes first, so its options are the ones saved
   local current = vim.api.nvim_get_current_win()
@@ -117,6 +119,7 @@ function M.disable(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     restore(state, win)
   end
+  ignore.detach(buf)
   spelling.detach(buf)
   autoformat.detach(buf)
 end
