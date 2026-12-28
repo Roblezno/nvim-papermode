@@ -8,37 +8,20 @@ execute:
 
 # 1. Párrafos largos
 
-Este párrafo ocupa una sola línea del archivo, aunque en pantalla necesite varias filas. Con el modo
-de escritura apagado, el texto se sale por la derecha de la ventana y hay que desplazarse para
-leerlo. Con el modo encendido, las filas se cortan entre palabras y nunca en mitad de una, de forma
-que se puede leer de arriba abajo sin mover el cursor.
+Este párrafo ocupa una sola línea del archivo y es más largo que el ancho máximo. Al ejecutar `:WritingMode format` tiene que quedar partido en líneas de hasta cien columnas, con los cortes siempre entre palabras y nunca en mitad de una. Si se deshace una vez, vuelve a ser una sola línea.
 
-asddddddddddddddddioasd ioasd saod sad said asid asudhuasd hsañjfdsofh sdfhs afsahu pofjisap fuhsaijf hsuaoifj suf s
-
-Este segundo párrafo es mucho más largo y sirve para probar el desplazamiento por filas. Cuando se
-escribe un artículo es normal que un párrafo crezca hasta llenar media pantalla, y en una ventana
-pequeña puede incluso no caber entero. Sin desplazamiento por filas, el editor salta el párrafo
-completo de una vez y se pierde el punto de lectura. Con él, la ventana avanza fila a fila y el
-texto se mueve con suavidad, como en un procesador de textos. Para notarlo conviene reducir la
-altura de la ventana hasta que el párrafo no quepa y después bajar poco a poco. El principio del
-párrafo irá desapareciendo por arriba mientras el final aparece por abajo, sin saltos bruscos. Si en
-algún momento la pantalla avanza de golpe hasta el siguiente párrafo, algo no funciona como debería
-y merece la pena mirar qué opción de la ventana ha cambiado.
+Este segundo párrafo es mucho más largo y sirve para probar el formato de una selección. Si se selecciona solo esta línea y se ejecuta `:WritingMode format`, tiene que partirse este párrafo y ninguno más. También sirve para comprobar que el cursor no se pierde. Basta con dejarlo sobre una palabra de la mitad del párrafo, formatear y ver que sigue encima de la misma palabra, aunque ahora esté en otra línea. Antes de formatear, con el modo encendido, el párrafo se ajusta a la ventana sin cambiar el archivo, y las filas se cortan entre palabras. En una ventana de menos de cien columnas pasa lo mismo con los párrafos ya formateados, de forma que el texto nunca se sale por la derecha.
 
 Un párrafo corto.
 
 # 2. Listas y citas en bloque
 
-- Un elemento de lista bastante largo, que necesita más de una fila en pantalla para comprobar dónde
-  empiezan las filas que siguen a la primera cuando el texto se ajusta a la ventana.
-  - Un elemento anidado, también largo, que debe conservar su sangría en todas las filas para que se
-    distinga a simple vista del elemento que lo contiene.
+- Un elemento de lista bastante largo, que necesita más de una fila en pantalla para comprobar dónde empiezan las filas que siguen a la primera cuando el texto se ajusta a la ventana.
+  - Un elemento anidado, también largo, que debe conservar su sangría en todas las filas para que se distinga a simple vista del elemento que lo contiene.
 
-1. Un elemento numerado con texto suficiente para ocupar varias filas y ver si el ajuste trata igual
-   los números que los guiones.
+1. Un elemento numerado con texto suficiente para ocupar varias filas y ver si el ajuste trata igual los números que los guiones.
 
-> Una cita en bloque con una frase larga, de las que aparecen en cualquier memoria, para ver cómo
-> quedan las filas ajustadas debajo del signo que abre la cita.
+> Una cita en bloque con una frase larga, de las que aparecen en cualquier memoria, para ver cómo quedan las filas ajustadas debajo del signo que abre la cita.
 
 # 3. Celda de código
 
@@ -57,42 +40,36 @@ Este texto va justo después de la celda y vuelve a ser prosa.
 
 Me gusta escrivir por la mañana, aunque tanbién lo hago de noche.
 
-Esta frase tiene una sola errata al principio, porque la palabra correjir está mal escrita y el
-resto de la línea está bien.
+Esta frase tiene una sola errata al principio, porque la palabra correjir está mal escrita y el resto de la línea está bien.
 
 # 5. Texto que no se revisa
 
-La energía es $E = mc^2$ y la media se escribe $\bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i$ dentro de
-la frase.
+La energía es $E = mc^2$ y la media se escribe $\bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i$ dentro de la frase.
 
 $$
 \hat{\beta} = (X^\top X)^{-1} X^\top y
 \qquad \text{where} \quad \varepsilon \sim \mathcal{N}(0, \sigma^2)
 $$
 
-Otros autores ya lo describieron [@smithson2020; @garciaperez2021], y @wickhamly2019 llegó a lo
-mismo. Los datos están en la @fig-crecimiento y se calculan con `sum_valuez()`.
+Otros autores ya lo describieron [@smithson2020; @garciaperez2021], y @wickhamly2019 llegó a lo mismo. Los datos están en la @fig-crecimiento y se calculan con `sum_valuez()`.
 
 {{< pagebreak >}}
 
 # 6. Otro idioma
 
-This paragraph is in English, so nearly every word is a typo while the document language is Spanish.
-It has two real typos, becuase one is here and the other is in recieve.
+This paragraph is in English, so nearly every word is a typo while the document language is Spanish. It has two real typos, becuase one is here and the other is in recieve.
 
 # 7. Formato
 
-Este párrafo ya está partido, pero en líneas demasiado cortas, y al formatear el documento con
-`:WritingMode format` tiene que quedar en líneas de hasta cien columnas, sin cortar la fórmula
-$a + b + c + d = e$ ni el código `x = 1 + 2`. El guion suelto - como este - nunca empieza una línea,
-porque parecería una lista.
+Este párrafo ya está partido,
+pero en líneas
+demasiado cortas, y al formatear el documento con `:WritingMode format` tiene que quedar en líneas de hasta cien columnas, sin cortar la fórmula $a + b + c + d = e$ ni el código `x = 1 + 2`. El guion suelto - como este - nunca empieza una línea, porque parecería una lista.
 
 Esta línea termina en un salto forzado\
 y esta debe seguir en su propia línea.
 
 ::: {.callout-note}
-Un aviso con una frase larga, para comprobar que las líneas que lo abren y lo cierran se quedan en
-su sitio cuando el texto se parte.
+Un aviso con una frase larga, para comprobar que las líneas que lo abren y lo cierran se quedan en su sitio cuando el texto se parte.
 :::
 
 | Semana | Altura |
@@ -109,11 +86,8 @@ y &= 2
 
 # 8. Formato automático
 
-Con el modo encendido, sigue escribiendo al final de esta línea hasta pasar de cien columnas. Estoy
-escribiendo en esta fila y salta bien o eso parece voy a seguir escribiendo y escribiendo y
-escribiendo
+Con el modo encendido, sigue escribiendo al final de esta línea hasta pasar de cien columnas.
 
-Añade una palabra al principio de este párrafo y guarda. Como ocupa una sola línea y es más largo
-que el máximo, tiene que quedar partido en varias, y el siguiente no debe cambiar
+Añade una palabra al principio de este párrafo y guarda. Como ocupa una sola línea y es más largo que el máximo, tiene que quedar partido en varias, y el siguiente no debe cambiar.
 
 Este párrafo no se toca. También ocupa una sola línea más larga que el máximo, y tiene que seguir igual después de guardar, para que el diff solo muestre lo que se ha editado.
