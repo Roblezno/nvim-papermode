@@ -344,6 +344,14 @@ function M.attach(buf)
   })
 end
 
+--- Update the ignored spans now, for those who can't wait for the next update
+---@param buf integer
+function M.refresh(buf)
+  if attached[buf] then
+    update(buf)
+  end
+end
+
 --- Let the spell checker see the whole buffer again
 ---@param buf integer
 function M.detach(buf)

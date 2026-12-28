@@ -48,4 +48,12 @@ function M.format(opts)
   return require("writing-mode.format").format(buf, opts.first, opts.last)
 end
 
+--- Replace the last typo before the cursor, in its paragraph, with the first suggestion. The cursor stays in place, so it
+--- can be mapped in insert mode
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.fix_last()
+  return require("writing-mode.corrections").fix_last()
+end
+
 return M

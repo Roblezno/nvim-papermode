@@ -44,6 +44,14 @@ local subcommands = {
       end
     end,
   },
+  fix = {
+    run = function()
+      local ok, message = require("writing-mode.corrections").fix_last()
+      if not ok then
+        report(message)
+      end
+    end,
+  },
   lang = {
     value = "a language",
     complete = spelling.installed,
