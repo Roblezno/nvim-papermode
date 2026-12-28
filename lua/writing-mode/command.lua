@@ -1,13 +1,26 @@
 -- The :WritingMode command: toggles the mode, or runs the subcommand it is given
--- HELP: :help nvim_create_user_command()
+-- HELP: :help nvim_create_user_command(), :help command-completion-custom
 
 local mode = require("writing-mode.mode")
+local spelling = require("writing-mode.spelling")
 
 local M = {}
 
 ---@class writing-mode.Subcommand
----@field run fun(first?: integer, last?: integer)
+---@field run fun(args: writing-mode.SubcommandArgs)
 ---@field range? boolean Whether it can work on a range of lines
+---@field value? string What has to be written after its name, such as "a language"
+---@field complete? fun(): string[] What the value can be
+
+---@class writing-mode.SubcommandArgs
+---@field first? integer First line of the range
+---@field last? integer
+---@field value? string
+
+---@param message string?
+local function report(message)
+  vim.notify("WritingMode: " .. message, vim.log.levels.ERROR)
+end
 
 ---@type table<string, writing-mode.Subcommand>
 local subcommands = {
@@ -23,49 +36,86 @@ local subcommands = {
   },
   format = {
     range = true,
-    run = function(first, last)
-      local ok, message = require("writing-mode.format").format(vim.api.nvim_get_current_buf(), first, last)
+    run = function(args)
+      local buf = vim.api.nvim_get_current_buf()
+      local ok, message = require("writing-mode.format").format(buf, args.first, args.last)
       if not ok then
-        vim.notify("WritingMode: " .. message, vim.log.levels.ERROR)
+        report(message)
+      end
+    end,
+  },
+  lang = {
+    value = "a language",
+    complete = spelling.installed,
+    run = function(args)
+      local ok, message = spelling.set_lang(vim.api.nvim_get_current_buf(), args.value)
+      if not ok then
+        report(message)
       end
     end,
   },
 }
 
----@param lead string What is typed so far
+---@param lead string The word typed so far
+---@param line string The whole command line
+---@param pos integer Bytes of it before the cursor
 ---@return string[]
-local function complete(lead)
-  local names = vim.tbl_filter(function(name)
+local function complete(lead, line, pos)
+  -- The word before the one being typed is the name of a subcommand, or the command itself
+  local previous = line:sub(1, pos - #lead):match("(%S+)%s+$")
+  local subcommand = previous and subcommands[previous]
+  local names = {}
+  if not subcommand then
+    names = vim.tbl_keys(subcommands)
+  elseif subcommand.complete then
+    names = subcommand.complete()
+  end
+  names = vim.tbl_filter(function(name)
     return vim.startswith(name, lead)
-  end, vim.tbl_keys(subcommands))
+  end, names)
   table.sort(names)
   return names
 end
 
+---@param args vim.api.keyset.create_user_command.command_args
+local function run(args)
+  local name, value = args.fargs[1], args.fargs[2]
+  local subcommand = name and subcommands[name]
+  if name and not subcommand then
+    report(("unknown subcommand %q"):format(name))
+    return
+  end
+  local has_range = args.range > 0
+  if has_range and not (subcommand and subcommand.range) then
+    report("only format works on a range of lines")
+    return
+  end
+  if not subcommand then
+    mode.toggle()
+    return
+  end
+  if subcommand.value and #args.fargs ~= 2 then
+    report(("%s needs %s"):format(name, subcommand.value))
+    return
+  elseif not subcommand.value and value then
+    report(("%s doesn't take a value"):format(name))
+    return
+  end
+  subcommand.run({
+    first = has_range and args.line1 or nil,
+    last = has_range and args.line2 or nil,
+    value = value,
+  })
+end
+
 function M.setup()
-  vim.api.nvim_create_user_command(
-    "WritingMode",
-    function(args)
-      local subcommand = subcommands[args.args]
-      if args.args ~= "" and not subcommand then
-        vim.notify(("WritingMode: unknown subcommand %q"):format(args.args), vim.log.levels.ERROR)
-        return
-      end
-      local has_range = args.range > 0
-      if has_range and not (subcommand and subcommand.range) then
-        vim.notify("WritingMode: only format works on a range of lines", vim.log.levels.ERROR)
-        return
-      end
-      if not subcommand then
-        mode.toggle()
-      elseif has_range then
-        subcommand.run(args.line1, args.line2)
-      else
-        subcommand.run()
-      end
-    end,
-    { nargs = "?", range = true, bar = true, complete = complete, desc = "Toggle writing mode in the current buffer" }
-  )
+  vim.api.nvim_create_user_command("WritingMode", run, {
+    nargs = "*",
+    range = true,
+    bar = true,
+    complete = complete,
+    desc = "Toggle writing mode in the current buffer",
+  })
 end
 
 return M

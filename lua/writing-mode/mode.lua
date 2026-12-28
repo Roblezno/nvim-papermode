@@ -1,8 +1,9 @@
--- The writing mode of a buffer: turns it on and off, and sets the window options that keep its lines readable in
--- windows narrower than the text
+-- The writing mode of a buffer: turns it on and off, and sets the window options that mark its typos and keep its lines
+-- readable in windows narrower than the text
 -- HELP: :help local-options, :help vim.wo
 
 local autoformat = require("writing-mode.autoformat")
+local spelling = require("writing-mode.spelling")
 
 local M = {}
 
@@ -13,6 +14,7 @@ local window_options = {
   breakindent = true, -- keep the paragraph's indent in the rows of a wrapped line
   breakindentopt = "list:-1", -- in lists, line the wrapped rows up with the item's text ('formatlistpat')
   smoothscroll = true, -- scroll by row: a document that is not formatted can have very long lines
+  spell = true, -- in the language that spelling.lua sets
 }
 
 ---@class writing-mode.State
@@ -87,6 +89,8 @@ function M.enable(buf)
   -- First, because it fails on an invalid buffer. For statuslines
   vim.b[buf].writing_mode = true
   states[buf] = state
+  -- Before the windows turn 'spell' on, so Neovim doesn't load the dictionary of the previous language
+  spelling.attach(buf)
 
   -- The current window goes first, so its options are the ones saved
   local current = vim.api.nvim_get_current_win()
@@ -113,6 +117,7 @@ function M.disable(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     restore(state, win)
   end
+  spelling.detach(buf)
   autoformat.detach(buf)
 end
 
