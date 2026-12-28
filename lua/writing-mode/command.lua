@@ -44,6 +44,14 @@ local subcommands = {
       end
     end,
   },
+  correct = {
+    run = function()
+      local ok, message = require("writing-mode.corrections").correct()
+      if not ok then
+        report(message)
+      end
+    end,
+  },
   fix = {
     run = function()
       local ok, message = require("writing-mode.corrections").fix_last()

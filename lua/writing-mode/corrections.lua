@@ -1,11 +1,18 @@
 -- Corrects typos with the suggestions of Neovim's spell checker
--- HELP: :help spellbadword(), :help spellsuggest(), :help 'spellsuggest', :help undo-break
+-- HELP: :help spellbadword(), :help spellsuggest(), :help 'spellsuggest', :help undo-break, :help vim.ui.select()
 
 local format = require("writing-mode.format")
 local ignore = require("writing-mode.ignore")
 local mode = require("writing-mode.mode")
+local wordlists = require("writing-mode.wordlists")
 
 local M = {}
+
+-- Follows the word of an open menu, in case the text around it changes meanwhile
+local namespace = vim.api.nvim_create_namespace("writing-mode.corrections")
+
+-- Suggestions in the menu. The right one is rarely further down
+local max_suggestions = 10
 
 ---@class writing-mode.Typo
 ---@field text string
@@ -35,10 +42,11 @@ local function find_in_line(row)
   return typos
 end
 
---- The closest misspelled word that starts before the cursor, in its paragraph
+--- The closest marked word that starts before the cursor, in its paragraph
 ---@param buf integer The current buffer
+---@param only_bad boolean Leave out the words that are well spelled, such as the ones without their capital
 ---@return writing-mode.Typo?
-local function find_last(buf)
+local function find_last(buf, only_bad)
   local row, col = unpack(vim.api.nvim_win_get_cursor(0))
   -- In insert mode the cursor is between two characters; in normal mode it is on one, which counts too
   local limit = vim.api.nvim_get_mode().mode:find("^[iR]") and col or col + 1
@@ -46,8 +54,7 @@ local function find_last(buf)
   local found ---@type writing-mode.Typo?
   for i = row, format.paragraph_start(buf, row), -1 do
     for _, typo in ipairs(find_in_line(i)) do
-      -- Missing capitals are left out: after an abbreviation such as "et al." they are often right
-      if typo.kind == "bad" and (i < row or typo.from < limit) then
+      if (typo.kind == "bad" or not only_bad) and (i < row or typo.from < limit) then
         found = typo
       end
     end
@@ -87,27 +94,132 @@ local function replace(buf, typo, text)
   bo.undolevels = bo.undolevels
 end
 
+--- The typo to correct in the current buffer
+---@param only_bad boolean
+---@return writing-mode.Typo?
+---@return string? message Why there is none
+local function target(only_bad)
+  local buf = vim.api.nvim_get_current_buf()
+  if not mode.is_active(buf) then
+    return nil, "turn writing mode on before correcting typos"
+  elseif not vim.bo[buf].modifiable then
+    return nil, "the buffer is not modifiable"
+  end
+  -- They are updated a moment after typing, and a citation just written would be taken for a typo
+  ignore.refresh(buf)
+  local typo = find_last(buf, only_bad)
+  if not typo then
+    return nil, "there are no typos before the cursor in this paragraph"
+  end
+  return typo
+end
+
 --- Replace the last typo before the cursor, in its paragraph, with the first suggestion
 ---@return boolean ok
 ---@return string? message Why it couldn't be done
 function M.fix_last()
-  local buf = vim.api.nvim_get_current_buf()
-  if not mode.is_active(buf) then
-    return false, "turn writing mode on before correcting typos"
-  elseif not vim.bo[buf].modifiable then
-    return false, "the buffer is not modifiable"
-  end
-  -- They are updated a moment after typing, and a citation just written would be taken for a typo
-  ignore.refresh(buf)
-  local typo = find_last(buf)
+  -- Missing capitals are left out: after an abbreviation such as "et al." a small letter is often right
+  local typo, message = target(true)
   if not typo then
-    return false, "there are no typos before the cursor in this paragraph"
+    return false, message
   end
   local suggestion = first_suggestion(typo.text)
   if not suggestion then
     return false, ("there are no suggestions for %q"):format(typo.text)
   end
-  replace(buf, typo, suggestion)
+  replace(vim.api.nvim_get_current_buf(), typo, suggestion)
+  return true
+end
+
+---@class writing-mode.MenuItem
+---@field label string
+---@field replacement? string Text to put in place of the typo
+---@field list? writing-mode.ListName List where the typo is added
+
+---@param buf integer
+---@param typo writing-mode.Typo
+---@return writing-mode.MenuItem[]
+local function menu_items(buf, typo)
+  if typo.kind == "caps" then
+    -- The word itself is right, so there is nothing else to suggest or to add to a list
+    local capital = vim.fn.toupper(vim.fn.strcharpart(typo.text, 0, 1)) .. vim.fn.strcharpart(typo.text, 1)
+    return { { label = capital, replacement = capital } }
+  end
+  local items = {} ---@type writing-mode.MenuItem[]
+  for _, suggestion in ipairs(vim.fn.spellsuggest(typo.text, max_suggestions)) do
+    table.insert(items, { label = suggestion, replacement = suggestion })
+  end
+  for _, name in ipairs({ "personal", "project" }) do
+    if wordlists.has(buf, name) then
+      table.insert(items, { label = ("Add %q to the %s list"):format(typo.text, name), list = name })
+    end
+  end
+  return items
+end
+
+--- Do what was chosen in the menu
+---@param buf integer
+---@param typo writing-mode.Typo As it was when the menu opened
+---@param mark integer Extmark that follows it
+---@param item? writing-mode.MenuItem nil if the menu was closed without choosing
+---@return boolean ok
+---@return string? message Why it couldn't be done
+local function choose(buf, typo, mark, item)
+  -- A menu can stay open while other things happen
+  if not vim.api.nvim_buf_is_loaded(buf) then
+    return true
+  end
+  local position = vim.api.nvim_buf_get_extmark_by_id(buf, namespace, mark, { details = true })
+  vim.api.nvim_buf_del_extmark(buf, namespace, mark)
+  if not item then
+    return true
+  elseif not mode.is_active(buf) then
+    return false, "writing mode was turned off before choosing"
+  elseif item.list then
+    return wordlists.add(buf, item.list, typo.text)
+  end
+
+  local row, from, details = position[1], position[2], position[3] or {}
+  local to = details.end_col
+  local is_same_line = details.end_row == row
+  if not to or not is_same_line or vim.api.nvim_buf_get_text(buf, row, from, row, to, {})[1] ~= typo.text then
+    return false, ("%q changed before choosing"):format(typo.text)
+  elseif not vim.bo[buf].modifiable then
+    return false, "the buffer is not modifiable"
+  end
+  replace(buf, { text = typo.text, kind = typo.kind, row = row + 1, from = from, to = to }, item.replacement)
+  return true
+end
+
+--- Choose how to correct the marked word under the cursor or, if there is none, the last one before it in its paragraph
+---@return boolean ok Whether there was something to correct
+---@return string? message Why there wasn't
+function M.correct()
+  local typo, message = target(false)
+  if not typo then
+    return false, message
+  end
+  local buf = vim.api.nvim_get_current_buf()
+  local items = menu_items(buf, typo)
+  if #items == 0 then
+    return false, ("there are no suggestions for %q"):format(typo.text)
+  end
+  local mark = vim.api.nvim_buf_set_extmark(buf, namespace, typo.row - 1, typo.from, {
+    end_row = typo.row - 1,
+    end_col = typo.to,
+  })
+  vim.ui.select(items, {
+    prompt = ("Correct %q:"):format(typo.text),
+    kind = "writing-mode.correction",
+    format_item = function(item)
+      return item.label
+    end,
+  }, function(item)
+    local ok, reason = choose(buf, typo, mark, item)
+    if not ok then
+      vim.notify("WritingMode: " .. reason, vim.log.levels.ERROR)
+    end
+  end)
   return true
 end
 

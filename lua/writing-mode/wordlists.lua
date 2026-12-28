@@ -10,6 +10,9 @@ local M = {}
 ---@field original string 'spellfile' from before the mode
 ---@field own string? The user's own 'spellfile'; nil if there is none, and the default list is used
 ---@field applied? string Last lists set here
+---@field positions { personal?: integer, project?: integer } Where each list is in 'spellfile'
+
+---@alias writing-mode.ListName "personal"|"project"
 
 ---@type table<integer, writing-mode.WordlistsState>
 local attached = {}
@@ -116,7 +119,7 @@ function M.attach(buf, languages)
   -- After a first zg Neovim fills the option with its default list. That is not a choice of the user, and it can be in
   -- another language
   local is_own = original ~= "" and original ~= default_list(languages[1])
-  attached[buf] = { original = original, own = is_own and original or nil }
+  attached[buf] = { original = original, own = is_own and original or nil, positions = {} }
 end
 
 --- Use the lists for some languages, compiled again if needed
@@ -134,7 +137,13 @@ function M.update(buf, languages, force)
     vim.fn.mkdir(vim.fs.dirname(personal), "p")
     table.insert(lists, escape(personal))
   end
+  -- The user's own option can have several files, and words go to the first one
+  local count = #split(lists[1] or "")
   local folder = project_folder(buf)
+  state.positions = {
+    personal = count > 0 and 1 or nil,
+    project = folder and languages[1] and count + 1 or nil,
+  }
   for _, language in ipairs(folder and languages or {}) do
     table.insert(lists, escape(vim.fs.joinpath(folder, language .. ".utf-8.add")))
   end
@@ -149,6 +158,38 @@ function M.update(buf, languages, force)
   if not set_spellfile(buf, spellfile) then
     warn(("Neovim doesn't accept these word lists: %s"):format(spellfile))
   end
+end
+
+--- Whether a buffer has a list where words can be added
+---@param buf integer
+---@param name writing-mode.ListName
+---@return boolean
+function M.has(buf, name)
+  local state = attached[buf]
+  return state ~= nil and state.positions[name] ~= nil
+end
+
+--- Accept a word from now on, as zg does
+---@param buf integer
+---@param name writing-mode.ListName
+---@param word string
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.add(buf, name, word)
+  if not M.has(buf, name) then
+    return false, ("there is no %s list"):format(name)
+  end
+  local position = attached[buf].positions[name]
+  local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
+    -- The number before the command, as in 2zg, is the position of the list
+    vim.api.nvim_cmd({ cmd = "spellgood", range = { position }, args = { word } }, {})
+  end)
+  if not ok then
+    -- Only Neovim's message, without the trace of the Lua code
+    local reason = tostring(err):match("E%d+:[^\n]*") or err
+    return false, ("%q could not be added to the %s list: %s"):format(word, name, reason)
+  end
+  return true
 end
 
 --- Give a buffer its previous lists back

@@ -56,4 +56,12 @@ function M.fix_last()
   return require("writing-mode.corrections").fix_last()
 end
 
+--- Open a menu to correct the marked word under the cursor or, if there is none, the last one before it in its paragraph.
+--- It has the suggestions, and the word lists where the word can be added
+---@return boolean ok Whether there was something to correct
+---@return string? message Why there wasn't
+function M.correct()
+  return require("writing-mode.corrections").correct()
+end
+
 return M
