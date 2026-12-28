@@ -30,4 +30,22 @@ function M.toggle(buf)
   require("writing-mode.mode").toggle(buf)
 end
 
+--- Wrap the prose of a buffer to the configured width. Works with writing mode off too
+---@param opts? { buf?: integer, first?: integer, last?: integer } Current buffer and all its lines by default. With a
+--- range (1-based, last line included), only the paragraphs in it
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.format(opts)
+  vim.validate("opts", opts, "table", true)
+  opts = opts or {}
+  vim.validate("buf", opts.buf, "number", true)
+  vim.validate("first", opts.first, "number", true)
+  vim.validate("last", opts.last, "number", true)
+  local buf = opts.buf
+  if buf == nil or buf == 0 then
+    buf = vim.api.nvim_get_current_buf()
+  end
+  return require("writing-mode.format").format(buf, opts.first, opts.last)
+end
+
 return M

@@ -1,0 +1,425 @@
+-- Wraps the prose of a markdown document to the configured width. Only the space between words is replaced, so the text
+-- can't change, and the cursor and the marks stay where they were
+-- HELP: :help vim.treesitter.get_parser(), :help nvim_buf_set_text()
+
+local config = require("writing-mode.config")
+
+local M = {}
+
+---@class writing-mode.Block
+---@field first integer 1-based line
+---@field last integer 1-based line, included
+---@field col integer Byte where the text starts in the first line, after the indent and the list or quote markers
+
+---@class writing-mode.Word
+---@field text string
+---@field row integer 0-based line
+---@field from integer Byte where it starts
+---@field to integer Byte after its end
+---@field glued boolean Never the first word of a line
+---@field verbatim boolean The space before it is part of a code span, a formula or similar
+
+-- LaTeX commands and shortcodes that are a block of their own when alone in a line
+local block_commands = { newpage = true, pagebreak = true, clearpage = true, cleardoublepage = true }
+
+-- Words that markdown or Pandoc would read as something else at the start of a line: a list, a heading, a quote...
+local line_start_patterns = {
+  "^[-+*]$",
+  "^#+$",
+  "^>",
+  "^|",
+  "^:+$",
+  "^:::",
+  "^[-=]+$",
+  "^```",
+  "^~~~",
+  "^%(?#?%d*[.)]$", -- 1. 1) (1) #.
+  "^%(?%a[.)]$", -- a. a) (a)
+  "^%(?[ivxlcdm]+[.)]$", -- roman numerals
+  "^%(?[IVXLCDM]+[.)]$",
+  "^%(@[%w_-]*%)$", -- numbered examples: (@) (@name)
+  "^</?%a[%w-]*/?>?$", -- HTML tags
+}
+
+---@param text string
+---@return boolean
+local function breaks_line_start(text)
+  for _, pattern in ipairs(line_start_patterns) do
+    if text:find(pattern) then
+      return true
+    end
+  end
+  return false
+end
+
+---@param buf integer
+---@return vim.treesitter.LanguageTree?
+local function markdown_parser(buf)
+  local filetype = vim.bo[buf].filetype
+  local is_markdown = vim.tbl_contains({ "markdown", "quarto", "rmd", "pandoc" }, filetype)
+    or vim.treesitter.language.get_lang(filetype) == "markdown"
+  if not is_markdown then
+    return nil
+  end
+  -- By name, because Quarto has no parser of its own. pcall: Neovim 0.11 raises an error when there is none
+  local ok, parser = pcall(vim.treesitter.get_parser, buf, "markdown")
+  return ok and parser or nil
+end
+
+--- The paragraphs of a document, in order. Headings, tables, code cells and the YAML header are not paragraphs
+---@param parser vim.treesitter.LanguageTree
+---@param source string[] Lines of the document
+---@return writing-mode.Block[]
+local function find_blocks(parser, source)
+  local blocks = {}
+  ---@param node TSNode
+  local function visit(node)
+    local kind = node:type()
+    if kind == "paragraph" then
+      local row, col, end_row, end_col = node:range()
+      -- It ends at the start of the next line, or after that line's indent and quote markers
+      local ends_before = (source[end_row + 1] or ""):sub(1, end_col):find("^[%s>]*$") ~= nil
+      table.insert(blocks, { first = row + 1, last = ends_before and end_row or end_row + 1, col = col })
+    elseif kind ~= "setext_heading" then
+      for child in node:iter_children() do
+        visit(child)
+      end
+    end
+  end
+  -- Without arguments it doesn't parse the languages inside the document, which are not needed
+  for _, tree in pairs(parser:parse() or {}) do
+    visit(tree:root())
+  end
+  return blocks
+end
+
+--- Whether a paragraph is one of the Pandoc tables that the markdown parser doesn't know
+---@param lines string[] Lines of the document
+---@param block writing-mode.Block
+---@return boolean
+local function is_table(lines, block)
+  for i = block.first, block.last do
+    if lines[i]:find("^%s*[-+=|:%s]+$") and lines[i]:find("[-=][-=]") then
+      return true
+    end
+  end
+  -- Simple tables have a ruler above or below the rows, with a gap between columns: "-----  -----"
+  for _, i in ipairs({ block.first - 1, block.last + 1 }) do
+    if lines[i] and lines[i]:find("^[-%s]+$") and lines[i]:find("%-%-%s+%-%-") then
+      return true
+    end
+  end
+  return false
+end
+
+--- Lines that have to stay as they are, even in the middle of a paragraph
+---@param text string Line without its indent and quote markers
+---@return boolean
+local function is_fixed(text)
+  local command = text:match("^\\(%a+)%s*$")
+  return text:find("^:::") ~= nil -- fenced divs
+    or text:find("^|") ~= nil -- line blocks
+    or text:find("^%%%s") ~= nil -- Pandoc's title block
+    or text:find("^{{[<%%].*[>%%]}}%s*$") ~= nil -- shortcodes
+    or text:find("^%$%$.*%$%$%s*{?[^{}]*}?%s*$") ~= nil -- formulas in one line
+    or (command ~= nil and block_commands[command] == true)
+end
+
+--- Bytes of a text that belong together: code spans, formulas, shortcodes and attributes
+---@param text string
+---@return { from: integer, to: integer }[]
+local function find_spans(text)
+  local spans = {}
+  local pos = 1
+  while true do
+    local start = text:find("[\\`$({%[%])]", pos)
+    if not start then
+      return spans
+    end
+    local char = text:sub(start, start)
+    local stop ---@type integer?
+    if char == "\\" then
+      -- Skip the escaped character
+      pos = start + 2
+    elseif char == "`" then
+      local ticks = text:match("^`+", start)
+      pos = start + #ticks
+      -- Closed by the same number of backticks
+      local from = pos
+      while not stop do
+        local s, e = text:find("`+", from)
+        if not s then
+          break
+        end
+        if e - s + 1 == #ticks then
+          stop = e
+        end
+        from = e + 1
+      end
+    elseif char == "$" then
+      if text:sub(start, start + 1) == "$$" then
+        _, stop = text:find("$$", start + 2, true)
+        pos = start + 2
+      else
+        pos = start + 1
+        -- Pandoc's rule, which tells a formula from a price: no space inside the dollars, no digit after them
+        if text:find("^%S", pos) then
+          local from = pos
+          while not stop do
+            local s = text:find("$", from, true)
+            if not s then
+              break
+            end
+            if text:find("^[^%s\\]", s - 1) and not text:find("^%d", s + 1) then
+              stop = s
+            end
+            from = s + 1
+          end
+        end
+      end
+    elseif char == "{" then
+      pos = start + 1
+      local before = start > 1 and text:sub(start - 1, start - 1) or ""
+      if text:find("^{{[<%%]", start) then
+        _, stop = text:find("[>%%]}}", start)
+      elseif text:find("^{[#.]", start) or before == "]" or before == ")" or before == "`" then
+        _, stop = text:find("^{[^{}]*}", start)
+      end
+    else
+      pos = start + 1
+    end
+    if stop then
+      table.insert(spans, { from = start, to = stop })
+      pos = stop + 1
+    end
+  end
+end
+
+---@class writing-mode.Line
+---@field row integer 0-based line
+---@field col integer Byte where its text starts
+---@field text string
+
+--- Split consecutive lines into words
+---@param lines writing-mode.Line[]
+---@return writing-mode.Word[]
+local function split_words(lines)
+  local texts = {}
+  for i, line in ipairs(lines) do
+    texts[i] = line.text
+  end
+  local spans = find_spans(table.concat(texts, "\n"))
+
+  local words = {} ---@type writing-mode.Word[]
+  local offset = 0 -- of the line, in the joined text
+  local span = 1
+  for _, line in ipairs(lines) do
+    for from, text in line.text:gmatch("()([^ \t]+)") do
+      local start = offset + from
+      while spans[span] and spans[span].to < start do
+        span = span + 1
+      end
+      local verbatim = spans[span] ~= nil and spans[span].from < start
+      local previous = words[#words]
+      -- A backslash at the end of a line is a line break in the document
+      local after_backslash = previous ~= nil and #previous.text:match("\\*$") % 2 == 1
+      table.insert(words, {
+        text = text,
+        row = line.row,
+        from = line.col + from - 1,
+        to = line.col + from - 1 + #text,
+        glued = verbatim or after_backslash or breaks_line_start(text),
+        verbatim = verbatim,
+      })
+    end
+    offset = offset + #line.text + 1
+  end
+  return words
+end
+
+---@class writing-mode.Edit
+---@field row integer
+---@field col integer
+---@field end_row integer
+---@field end_col integer
+---@field text string[]
+
+--- Work out the space between the words of some consecutive lines
+---@param lines writing-mode.Line[]
+---@param source string[] Lines of the document
+---@param prefix string Indent and quote markers of the lines after the first one
+---@param edits writing-mode.Edit[] Where the changes are added
+local function wrap(lines, source, prefix, edits)
+  local words = split_words(lines)
+  local width = config.options.width
+  local display = vim.fn.strdisplaywidth
+  local column = lines[1] and display(source[lines[1].row + 1]:sub(1, lines[1].col)) or 0
+
+  local i = 1
+  while i <= #words do
+    -- A word and the ones glued to it move together
+    local last = i
+    local gaps = {} ---@type table<integer, string>
+    local size = display(words[i].text)
+    while words[last + 1] and words[last + 1].glued do
+      local previous, word = words[last], words[last + 1]
+      last = last + 1
+      local keep = word.verbatim and previous.row == word.row
+      gaps[last] = keep and source[word.row + 1]:sub(previous.to + 1, word.from) or " "
+      size = size + display(gaps[last]) + display(word.text)
+    end
+
+    if i > 1 then
+      if column + 1 + size > width then
+        gaps[i] = "\n" .. prefix
+        column = display(prefix) + size
+      else
+        gaps[i] = " "
+        column = column + 1 + size
+      end
+    else
+      column = column + size
+    end
+
+    for n = i, last do
+      local gap, previous, word = gaps[n], words[n - 1], words[n]
+      if gap then
+        local current = previous.row == word.row and source[word.row + 1]:sub(previous.to + 1, word.from)
+          or source[previous.row + 1]:sub(previous.to + 1) .. "\n" .. source[word.row + 1]:sub(1, word.from)
+        if current ~= gap then
+          table.insert(edits, {
+            row = previous.row,
+            col = previous.to,
+            end_row = word.row,
+            end_col = word.from,
+            text = vim.split(gap, "\n", { plain = true }),
+          })
+        end
+      end
+    end
+    i = last + 1
+  end
+end
+
+---@param text string
+---@return integer
+local function count_math_fences(text)
+  local _, count = text:gsub("%$%$", "")
+  return count
+end
+
+--- Lines between \begin{...} and \end{...}. Blank lines split them into several paragraphs, so they are looked for in
+--- all of them, in order
+---@param blocks writing-mode.Block[]
+---@param source string[]
+---@return table<integer, true>
+local function find_environments(blocks, source)
+  local inside = {}
+  local name ---@type string?
+  for _, block in ipairs(blocks) do
+    for i = block.first, block.last do
+      name = name or source[i]:match("^[%s>]*\\begin{([^{}]+)}")
+      if name then
+        inside[i] = true
+        if source[i]:find("\\end{" .. name .. "}", 1, true) then
+          name = nil
+        end
+      end
+    end
+  end
+  return inside
+end
+
+---@param block writing-mode.Block
+---@param source string[]
+---@param environments table<integer, true>
+---@param edits writing-mode.Edit[]
+local function wrap_block(block, source, environments, edits)
+  if is_table(source, block) then
+    return
+  end
+  -- The next lines keep the quote markers, and line up with the text of a list item
+  local first_prefix = source[block.first]:sub(1, block.col)
+  local prefix = first_prefix:gsub("[^>%s]", " ")
+  local _, quotes = prefix:gsub(">", "")
+
+  local pending = {} ---@type writing-mode.Line[]
+  local function flush()
+    wrap(pending, source, prefix, edits)
+    pending = {}
+  end
+
+  local in_math = false
+  for i = block.first, block.last do
+    local line = source[i]
+    local col = block.col
+    if i > block.first then
+      col = #line:match("^[ \t]*")
+      for _ = 1, quotes do
+        local marker = line:match("^>[ \t]*", col + 1)
+        col = col + (marker and #marker or 0)
+      end
+    end
+    local text = line:sub(col + 1)
+
+    local fence = count_math_fences(text) % 2 == 1
+    if in_math or fence or environments[i] or is_fixed(text) then
+      flush()
+      in_math = in_math ~= fence
+    else
+      -- Definitions and footnotes can follow a line of text
+      local marker = text:match("^[:~][ \t]+") or text:match("^%[%^[^%]]+%]:[ \t]*")
+      if marker then
+        flush()
+        -- Out of the text, to keep the space after it
+        col = col + #marker
+        text = text:sub(#marker + 1)
+      end
+      table.insert(pending, { row = i - 1, col = col, text = text })
+      -- Two spaces or a backslash at the end of a line are a line break in the document
+      if text:find("  $") or #text:match("\\*$") % 2 == 1 then
+        flush()
+      end
+    end
+  end
+  flush()
+end
+
+--- Wrap the paragraphs of a buffer, or only the ones that have some line in a range
+---@param buf integer
+---@param first? integer 1-based line, the first one by default
+---@param last? integer 1-based line, included, the last one by default
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.format(buf, first, last)
+  if not vim.bo[buf].modifiable then
+    return false, "the buffer is not modifiable"
+  end
+  local parser = markdown_parser(buf)
+  if not parser then
+    return false, "only markdown documents can be formatted"
+  end
+
+  local source = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local blocks = find_blocks(parser, source)
+  local environments = find_environments(blocks, source)
+  first, last = first or 1, last or #source
+
+  local edits = {} ---@type writing-mode.Edit[]
+  -- strdisplaywidth() measures tabs with the options of the current window
+  vim.api.nvim_buf_call(buf, function()
+    for _, block in ipairs(blocks) do
+      if block.last >= first and block.first <= last then
+        wrap_block(block, source, environments, edits)
+      end
+    end
+  end)
+  -- From the end, so the positions of the remaining ones stay valid
+  for i = #edits, 1, -1 do
+    local edit = edits[i]
+    vim.api.nvim_buf_set_text(buf, edit.row, edit.col, edit.end_row, edit.end_col, edit.text)
+  end
+  return true
+end
+
+return M
