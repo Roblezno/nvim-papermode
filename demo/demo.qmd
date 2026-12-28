@@ -106,3 +106,14 @@ Término
 x &= 1 \\
 y &= 2
 \end{align}
+
+# 8. Formato automático
+
+Con el modo encendido, sigue escribiendo al final de esta línea hasta pasar de cien columnas. Estoy
+escribiendo en esta fila y salta bien o eso parece voy a seguir escribiendo y escribiendo y
+escribiendo
+
+Añade una palabra al principio de este párrafo y guarda. Como ocupa una sola línea y es más largo
+que el máximo, tiene que quedar partido en varias, y el siguiente no debe cambiar
+
+Este párrafo no se toca. También ocupa una sola línea más larga que el máximo, y tiene que seguir igual después de guardar, para que el diff solo muestre lo que se ha editado.

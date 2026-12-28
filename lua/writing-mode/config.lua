@@ -5,6 +5,7 @@ local M = {}
 
 ---@class writing-mode.Config
 ---@field width integer Maximum width of the lines of prose, in columns
+---@field auto_format boolean Wrap prose while typing, and the edited paragraphs on save
 ---@field default_lang string|false Language of documents that don't declare one; false keeps 'spelllang'
 ---@field movement boolean Alt with h, j, k, l, 0, ^, $ and dd works on visible rows
 ---@field completion boolean Keep completion and auto-pairs quiet in prose
@@ -14,6 +15,7 @@ local M = {}
 -- Same fields, all optional: what the user passes to setup()
 ---@class writing-mode.Opts
 ---@field width? integer
+---@field auto_format? boolean
 ---@field default_lang? string|false
 ---@field movement? boolean
 ---@field completion? boolean
@@ -23,6 +25,7 @@ local M = {}
 ---@type writing-mode.Config
 M.defaults = {
   width = 100,
+  auto_format = true,
   default_lang = false,
   movement = true,
   completion = true,
@@ -64,6 +67,7 @@ end
 ---@param cfg writing-mode.Config
 local function validate(cfg)
   vim.validate("width", cfg.width, is_width, "a positive whole number")
+  vim.validate("auto_format", cfg.auto_format, "boolean")
   vim.validate("default_lang", cfg.default_lang, is_name_or_false, 'a language code such as "es", or false')
   vim.validate("movement", cfg.movement, "boolean")
   vim.validate("completion", cfg.completion, "boolean")

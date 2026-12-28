@@ -334,7 +334,8 @@ end
 ---@param source string[]
 ---@param environments table<integer, true>
 ---@param edits writing-mode.Edit[]
-local function wrap_block(block, source, environments, edits)
+---@param from integer 1-based line of the paragraph where the changes can start
+local function wrap_block(block, source, environments, edits, from)
   if is_table(source, block) then
     return
   end
@@ -366,7 +367,7 @@ local function wrap_block(block, source, environments, edits)
     if in_math or fence or environments[i] or is_fixed(text) then
       flush()
       in_math = in_math ~= fence
-    else
+    elseif i >= from then
       -- Definitions and footnotes can follow a line of text
       local marker = text:match("^[:~][ \t]+") or text:match("^%[%^[^%]]+%]:[ \t]*")
       if marker then
@@ -385,13 +386,28 @@ local function wrap_block(block, source, environments, edits)
   flush()
 end
 
---- Wrap the paragraphs of a buffer, or only the ones that have some line in a range
+--- Drop the change that would remove the space just typed before the cursor
+---@param edits writing-mode.Edit[]
 ---@param buf integer
----@param first? integer 1-based line, the first one by default
----@param last? integer 1-based line, included, the last one by default
+---@return writing-mode.Edit[]
+local function keep_typed_space(edits, buf)
+  if buf ~= vim.api.nvim_get_current_buf() or vim.api.nvim_get_mode().mode:sub(1, 1) ~= "i" then
+    return edits
+  end
+  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+  row = row - 1
+  return vim.tbl_filter(function(edit)
+    local after_start = row > edit.row or (row == edit.row and col > edit.col)
+    local before_end = row < edit.end_row or (row == edit.end_row and col <= edit.end_col)
+    return not (after_start and before_end)
+  end, edits)
+end
+
+---@param buf integer
+---@param select fun(block: writing-mode.Block): integer? Line where the changes to a paragraph can start; nil skips it
 ---@return boolean ok
 ---@return string? message Why it couldn't be done
-function M.format(buf, first, last)
+local function format_blocks(buf, select)
   if not vim.bo[buf].modifiable then
     return false, "the buffer is not modifiable"
   end
@@ -403,23 +419,65 @@ function M.format(buf, first, last)
   local source = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   local blocks = find_blocks(parser, source)
   local environments = find_environments(blocks, source)
-  first, last = first or 1, last or #source
 
   local edits = {} ---@type writing-mode.Edit[]
   -- strdisplaywidth() measures tabs with the options of the current window
   vim.api.nvim_buf_call(buf, function()
     for _, block in ipairs(blocks) do
-      if block.last >= first and block.first <= last then
-        wrap_block(block, source, environments, edits)
+      local from = select(block)
+      if from then
+        wrap_block(block, source, environments, edits, from)
       end
     end
   end)
+  edits = keep_typed_space(edits, buf)
   -- From the end, so the positions of the remaining ones stay valid
   for i = #edits, 1, -1 do
     local edit = edits[i]
     vim.api.nvim_buf_set_text(buf, edit.row, edit.col, edit.end_row, edit.end_col, edit.text)
   end
   return true
+end
+
+--- Whether the buffer holds a document that can be formatted
+---@param buf integer
+---@return boolean
+function M.is_supported(buf)
+  return markdown_parser(buf) ~= nil
+end
+
+--- Wrap the paragraphs that have some line in any of the ranges
+---@param buf integer
+---@param ranges { [1]: integer, [2]: integer }[] First and last line of each one, 1-based and included
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.format_ranges(buf, ranges)
+  return format_blocks(buf, function(block)
+    for _, range in ipairs(ranges) do
+      if block.last >= range[1] and block.first <= range[2] then
+        return block.first
+      end
+    end
+  end)
+end
+
+--- Wrap a line and what follows it in its paragraph. The lines above don't move
+---@param buf integer
+---@param line integer 1-based
+function M.format_from(buf, line)
+  format_blocks(buf, function(block)
+    return block.first <= line and line <= block.last and line or nil
+  end)
+end
+
+--- Wrap the paragraphs of a buffer, or only the ones that have some line in a range
+---@param buf integer
+---@param first? integer 1-based line, the first one by default
+---@param last? integer 1-based line, included, the last one by default
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.format(buf, first, last)
+  return M.format_ranges(buf, { { first or 1, last or vim.api.nvim_buf_line_count(buf) } })
 end
 
 return M

@@ -1,6 +1,7 @@
 -- The writing mode of a buffer: turns it on and off, and sets the window options that wrap its paragraphs
 -- HELP: :help local-options, :help vim.wo
 
+local autoformat = require("writing-mode.autoformat")
 local movement = require("writing-mode.movement")
 
 local M = {}
@@ -98,6 +99,7 @@ function M.enable(buf)
     end
   end
   movement.attach(buf)
+  autoformat.attach(buf)
 end
 
 ---@param buf? integer Current buffer by default
@@ -113,6 +115,7 @@ function M.disable(buf)
     restore(state, win)
   end
   movement.detach(buf)
+  autoformat.detach(buf)
 end
 
 ---@param buf? integer Current buffer by default
