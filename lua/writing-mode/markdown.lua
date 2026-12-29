@@ -1,4 +1,5 @@
--- What the other modules need to know about markdown: its parser, and the parts of the prose that are not words
+-- What the other modules need to know about markdown: its parser, which lines are prose, and the parts of
+-- the prose that are not words
 -- HELP: :help vim.treesitter.get_parser()
 
 local M = {}
@@ -20,6 +21,44 @@ function M.parser(buf)
   -- By name, because Quarto has no parser of its own. pcall: Neovim 0.11 raises an error when there is none
   local ok, parser = pcall(vim.treesitter.get_parser, buf, "markdown")
   return ok and parser or nil
+end
+
+--- Whether a line is inside a code cell or the YAML header. The lines that open and close them are not
+---@param buf integer
+---@param row integer 0-based
+---@return boolean
+local function is_code(buf, row)
+  local parser = M.parser(buf)
+  -- Without arguments it doesn't parse the languages inside the document, which are not needed
+  local tree = parser and (parser:parse() or {})[1]
+  local node = tree and tree:root():descendant_for_range(row, 0, row, 0)
+  while node do
+    local kind = node:type()
+    local first, _, last, last_col = node:range()
+    if kind == "minus_metadata" or kind == "plus_metadata" then
+      -- It ends at the start of the line after the one that closes it
+      return first < row and row < (last_col > 0 and last or last - 1)
+    elseif kind == "fenced_code_block" then
+      for child in node:iter_children() do
+        local child_row = child:range()
+        if child:type() == "fenced_code_block_delimiter" and child_row > first then
+          return first < row and row < child_row
+        end
+      end
+      -- Not closed yet: everything after the first line is code
+      return first < row
+    end
+    node = node:parent()
+  end
+  return false
+end
+
+--- Whether a line is prose. In documents that are not markdown, or without its parser, every line is
+---@param buf integer
+---@param row integer 0-based
+---@return boolean
+function M.is_prose(buf, row)
+  return not is_code(buf, row)
 end
 
 --- The parts of a text that are not words, in order: code spans, formulas, shortcodes and attributes
