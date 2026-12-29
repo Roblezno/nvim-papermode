@@ -15,6 +15,16 @@ local M = {}
 ---@type table<integer, papermode.SpellingState>
 local attached = {}
 
+--- The 'spelllang' of a buffer
+---@param buf integer
+---@return string
+function M.lang(buf)
+  -- Neovim reads this option from the current window, so vim.bo[buf] can give the value of another buffer
+  return vim.api.nvim_buf_call(buf, function()
+    return vim.bo.spelllang
+  end)
+end
+
 --- The `lang:` of the YAML header
 ---@param buf integer
 ---@return string?
@@ -129,7 +139,7 @@ function M.attach(buf)
   if attached[buf] then
     return
   end
-  local original = vim.bo[buf].spelllang
+  local original = M.lang(buf)
   attached[buf] = { original = original }
   wordlists.attach(buf, languages_of(original))
   if not refresh(buf) then
@@ -203,7 +213,7 @@ function M.choose_lang(buf)
     return false, "turn writing mode on before choosing a language"
   end
   vim.ui.select(M.installed(), {
-    prompt = ("Document language (now %s):"):format(vim.bo[buf].spelllang),
+    prompt = ("Document language (now %s):"):format(M.lang(buf)),
     kind = "papermode.language",
   }, function(lang)
     if not lang then

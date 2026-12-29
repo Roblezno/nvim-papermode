@@ -71,10 +71,7 @@ local function check_document(buf)
   local path = vim.api.nvim_buf_get_name(buf)
   local name = path ~= "" and vim.fn.fnamemodify(path, ":~:.") or "[No Name]"
 
-  -- vim.bo[buf] would give the language of the current window, which is the one of this report
-  local lang = vim.api.nvim_buf_call(buf, function()
-    return vim.bo.spelllang
-  end)
+  local lang = spelling.lang(buf)
   local missing = spelling.without_dictionary(lang)
   if #missing > 0 then
     local message = "%s: typos are not marked in %s, its dictionary is not installed"

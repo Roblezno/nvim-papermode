@@ -115,7 +115,10 @@ function M.attach(buf, languages)
   if attached[buf] then
     return
   end
-  local original = vim.bo[buf].spellfile
+  -- Neovim reads this option from the current window, so vim.bo[buf] can give the value of another buffer
+  local original = vim.api.nvim_buf_call(buf, function()
+    return vim.bo.spellfile
+  end)
   -- After a first zg Neovim fills the option with its default list. That is not a choice of the user, and it can be in
   -- another language
   local is_own = original ~= "" and original ~= default_list(languages[1])
