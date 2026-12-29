@@ -4,6 +4,7 @@
 local format = require("papermode.format")
 local ignore = require("papermode.ignore")
 local mode = require("papermode.mode")
+local spelling = require("papermode.spelling")
 local wordlists = require("papermode.wordlists")
 
 local M = {}
@@ -94,6 +95,15 @@ local function replace(buf, typo, text)
   bo.undolevels = bo.undolevels
 end
 
+--- Whether Neovim has a dictionary to check the current buffer with
+---@return boolean
+local function can_check()
+  local view = vim.fn.winsaveview()
+  local ok = pcall(vim.fn.spellbadword)
+  vim.fn.winrestview(view)
+  return ok
+end
+
 --- The typo to correct in the current buffer
 ---@param only_bad boolean
 ---@return papermode.Typo?
@@ -104,6 +114,8 @@ local function target(only_bad)
     return nil, "turn writing mode on before correcting typos"
   elseif not vim.bo[buf].modifiable then
     return nil, "the buffer is not modifiable"
+  elseif not can_check() then
+    return nil, ("there is no dictionary for the language %q. See :help spell-load"):format(spelling.lang(buf))
   end
   -- They are updated a moment after typing, and a citation just written would be taken for a typo
   ignore.refresh(buf)

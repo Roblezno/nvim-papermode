@@ -17,8 +17,8 @@ local M = {}
 ---@type table<integer, papermode.WordlistsState>
 local attached = {}
 
--- Lists that couldn't be compiled, to say it only once
-local failed = {} ---@type table<string, true>
+-- When the lists that couldn't be compiled were last changed, to try and warn again only after another change
+local failed = {} ---@type table<string, string>
 
 ---@param message string
 local function warn(message)
@@ -75,17 +75,25 @@ local function is_outdated(path)
   return a.sec > b.sec or (a.sec == b.sec and a.nsec > b.nsec)
 end
 
+--- When a list was last changed
+---@param path string
+---@return string
+local function modified(path)
+  local stat = vim.uv.fs_stat(path)
+  return stat and ("%d.%d"):format(stat.mtime.sec, stat.mtime.nsec) or ""
+end
+
 --- Compile the lists that have changed outside Neovim, such as after a pull
 ---@param spellfile string
 ---@return boolean changed
 local function compile(spellfile)
   local changed = false
   for _, path in ipairs(split(spellfile)) do
-    if not failed[path] and is_outdated(path) then
+    if is_outdated(path) and failed[path] ~= modified(path) then
       if pcall(vim.api.nvim_command, "silent mkspell! " .. vim.fn.fnameescape(path)) then
         changed = true
       else
-        failed[path] = true
+        failed[path] = modified(path)
         warn(("the word list %s could not be compiled, so its words may be marked as typos"):format(path))
       end
     end
@@ -136,8 +144,9 @@ function M.update(buf, languages, force)
   if state.own then
     table.insert(lists, state.own)
   elseif personal then
-    -- Neovim only creates the folder when it chooses the file itself
-    vim.fn.mkdir(vim.fs.dirname(personal), "p")
+    -- Neovim only creates the folder when it chooses the file itself. pcall: without permission to create it, only adding
+    -- words fails
+    pcall(vim.fn.mkdir, vim.fs.dirname(personal), "p")
     table.insert(lists, escape(personal))
   end
   -- The user's own option can have several files, and words go to the first one

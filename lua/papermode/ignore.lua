@@ -23,6 +23,9 @@ local delay_factor = 10
 ---@type table<integer, papermode.IgnoreState>
 local attached = {}
 
+-- Patterns of the user that raised an error. They are left out from then on
+local broken = {} ---@type table<string, true>
+
 -- Blocks without prose
 local ignored_nodes = {
   fenced_code_block = true,
@@ -227,8 +230,17 @@ local function find_ranges(buf, source)
   -- The user's patterns work line by line in any document, so ^ and $ are the start and the end of a line
   for _, pattern in ipairs(config.options.ignore) do
     for i, line in ipairs(source) do
+      if broken[pattern] then
+        break
+      end
       local spans = {} ---@type papermode.Span[]
-      find_pattern(line, pattern, spans)
+      local ok, err = pcall(find_pattern, line, pattern, spans)
+      if not ok then
+        broken[pattern] = true
+        local reason = tostring(err):gsub("^.-:%d+: ", "")
+        local message = "Papermode: the pattern %q of the ignore option doesn't work: %s"
+        vim.notify(message:format(pattern, reason), vim.log.levels.WARN)
+      end
       for _, span in ipairs(spans) do
         table.insert(ranges, { row = i - 1, col = span.from - 1, end_row = i - 1, end_col = span.to })
       end
