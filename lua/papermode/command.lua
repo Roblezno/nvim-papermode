@@ -1,29 +1,29 @@
--- The :WritingMode command: toggles the mode, or runs the subcommand it is given
+-- The :Papermode command: toggles the mode, or runs the subcommand it is given
 -- HELP: :help nvim_create_user_command(), :help command-completion-custom
 
-local mode = require("writing-mode.mode")
-local spelling = require("writing-mode.spelling")
+local mode = require("papermode.mode")
+local spelling = require("papermode.spelling")
 
 local M = {}
 
----@class writing-mode.Subcommand
----@field run fun(args: writing-mode.SubcommandArgs)
+---@class papermode.Subcommand
+---@field run fun(args: papermode.SubcommandArgs)
 ---@field range? boolean Whether it can work on a range of lines
 ---@field value? string What is written after its name, such as "a language"
 ---@field optional? boolean Whether the value can be left out
 ---@field complete? fun(): string[] What the value can be
 
----@class writing-mode.SubcommandArgs
+---@class papermode.SubcommandArgs
 ---@field first? integer First line of the range
 ---@field last? integer
 ---@field value? string
 
 ---@param message string?
 local function report(message)
-  vim.notify("WritingMode: " .. message, vim.log.levels.ERROR)
+  vim.notify("Papermode: " .. message, vim.log.levels.ERROR)
 end
 
----@type table<string, writing-mode.Subcommand>
+---@type table<string, papermode.Subcommand>
 local subcommands = {
   add = {
     value = "a list, personal or project",
@@ -35,7 +35,7 @@ local subcommands = {
         report(("unknown list %q"):format(args.value))
         return
       end
-      local ok, message = require("writing-mode.wordlists").add(vim.api.nvim_get_current_buf(), args.value)
+      local ok, message = require("papermode.wordlists").add(vim.api.nvim_get_current_buf(), args.value)
       if not ok then
         report(message)
       end
@@ -55,7 +55,7 @@ local subcommands = {
     range = true,
     run = function(args)
       local buf = vim.api.nvim_get_current_buf()
-      local ok, message = require("writing-mode.format").format(buf, args.first, args.last)
+      local ok, message = require("papermode.format").format(buf, args.first, args.last)
       if not ok then
         report(message)
       end
@@ -63,7 +63,7 @@ local subcommands = {
   },
   correct = {
     run = function()
-      local ok, message = require("writing-mode.corrections").correct()
+      local ok, message = require("papermode.corrections").correct()
       if not ok then
         report(message)
       end
@@ -71,7 +71,7 @@ local subcommands = {
   },
   fix = {
     run = function()
-      local ok, message = require("writing-mode.corrections").fix_last()
+      local ok, message = require("papermode.corrections").fix_last()
       if not ok then
         report(message)
       end
@@ -149,7 +149,7 @@ local function run(args)
 end
 
 function M.setup()
-  vim.api.nvim_create_user_command("WritingMode", run, {
+  vim.api.nvim_create_user_command("Papermode", run, {
     nargs = "*",
     range = true,
     bar = true,

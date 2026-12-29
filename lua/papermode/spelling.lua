@@ -2,17 +2,17 @@
 -- belongs to the window; the language belongs to the buffer
 -- HELP: :help spell, :help 'spelllang', :help vim.ui.select()
 
-local config = require("writing-mode.config")
-local wordlists = require("writing-mode.wordlists")
+local config = require("papermode.config")
+local wordlists = require("papermode.wordlists")
 
 local M = {}
 
----@class writing-mode.SpellingState
+---@class papermode.SpellingState
 ---@field original string 'spelllang' from before the mode
 ---@field chosen? string Language set by hand, which wins over the document's until the mode ends
 ---@field applied? string Last language set here
 
----@type table<integer, writing-mode.SpellingState>
+---@type table<integer, papermode.SpellingState>
 local attached = {}
 
 --- The `lang:` of the YAML header
@@ -89,7 +89,7 @@ local function warn_if_missing(buf, spelllang)
     end
     local missing = without_dictionary(spelllang)
     if #missing > 0 then
-      local message = "WritingMode: typos are not marked in %s, its dictionary is not installed. See :help spell-load"
+      local message = "Papermode: typos are not marked in %s, its dictionary is not installed. See :help spell-load"
       vim.notify(message:format(table.concat(missing, ", ")), vim.log.levels.WARN)
     end
   end)
@@ -119,7 +119,7 @@ end
 ---@param buf integer
 ---@return integer
 local function create_group(buf)
-  return vim.api.nvim_create_augroup("writing-mode.spelling." .. buf, { clear = true })
+  return vim.api.nvim_create_augroup("papermode.spelling." .. buf, { clear = true })
 end
 
 --- Start checking a buffer in the language of its document
@@ -133,7 +133,7 @@ function M.attach(buf)
   wordlists.attach(buf, languages_of(original))
   if not refresh(buf) then
     vim.notify(
-      ("WritingMode: default_lang is not a valid language: %q"):format(config.options.default_lang),
+      ("Papermode: default_lang is not a valid language: %q"):format(config.options.default_lang),
       vim.log.levels.ERROR
     )
   end
@@ -203,7 +203,7 @@ function M.choose_lang(buf)
   end
   vim.ui.select(M.installed(), {
     prompt = ("Document language (now %s):"):format(vim.bo[buf].spelllang),
-    kind = "writing-mode.language",
+    kind = "papermode.language",
   }, function(lang)
     if not lang then
       return
@@ -211,7 +211,7 @@ function M.choose_lang(buf)
     -- The mode can end while the menu is open
     local ok, message = M.set_lang(buf, lang)
     if not ok then
-      vim.notify("WritingMode: " .. message, vim.log.levels.ERROR)
+      vim.notify("Papermode: " .. message, vim.log.levels.ERROR)
     end
   end)
   return true

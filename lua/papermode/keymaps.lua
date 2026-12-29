@@ -2,48 +2,48 @@
 -- they can't get in the way of other mappings
 -- HELP: :help <Plug>, :help lua-plugin-keymaps, :help maparg(), :help mapset()
 
-local config = require("writing-mode.config")
+local config = require("papermode.config")
 
 local M = {}
 
----@class writing-mode.Mapping
+---@class papermode.Mapping
 ---@field modes string[]
 ---@field rhs string
 ---@field desc string
 ---@field plug_only? boolean Whether the option leaves these modes out
 
--- They run the subcommands of :WritingMode, which also tell the user why something couldn't be done
----@type table<string, writing-mode.Mapping[]>
+-- They run the subcommands of :Papermode, which also tell the user why something couldn't be done
+---@type table<string, papermode.Mapping[]>
 local actions = {
-  toggle = { { modes = { "n" }, rhs = "<Cmd>WritingMode<CR>", desc = "Toggle writing mode" } },
+  toggle = { { modes = { "n" }, rhs = "<Cmd>Papermode<CR>", desc = "Toggle writing mode" } },
   format = {
-    { modes = { "n" }, rhs = "<Cmd>WritingMode format<CR>", desc = "Wrap the prose of the document" },
+    { modes = { "n" }, rhs = "<Cmd>Papermode format<CR>", desc = "Wrap the prose of the document" },
     -- With : and not <Cmd>, because it fills in the range of the selection
-    { modes = { "x" }, rhs = ":WritingMode format<CR>", desc = "Wrap the prose of the selection" },
+    { modes = { "x" }, rhs = ":Papermode format<CR>", desc = "Wrap the prose of the selection" },
   },
-  lang = { { modes = { "n" }, rhs = "<Cmd>WritingMode lang<CR>", desc = "Choose the document language" } },
+  lang = { { modes = { "n" }, rhs = "<Cmd>Papermode lang<CR>", desc = "Choose the document language" } },
   fix = {
-    { modes = { "n" }, rhs = "<Cmd>WritingMode fix<CR>", desc = "Fix the last typo" },
+    { modes = { "n" }, rhs = "<Cmd>Papermode fix<CR>", desc = "Fix the last typo" },
     -- A key that starts with a printable leader would make Neovim wait each time it is typed
-    { modes = { "i" }, rhs = "<Cmd>WritingMode fix<CR>", desc = "Fix the last typo", plug_only = true },
+    { modes = { "i" }, rhs = "<Cmd>Papermode fix<CR>", desc = "Fix the last typo", plug_only = true },
   },
-  correct = { { modes = { "n" }, rhs = "<Cmd>WritingMode correct<CR>", desc = "Open the correction menu" } },
+  correct = { { modes = { "n" }, rhs = "<Cmd>Papermode correct<CR>", desc = "Open the correction menu" } },
   add_personal = {
-    { modes = { "n" }, rhs = "<Cmd>WritingMode add personal<CR>", desc = "Add the word to the personal list" },
+    { modes = { "n" }, rhs = "<Cmd>Papermode add personal<CR>", desc = "Add the word to the personal list" },
   },
   add_project = {
-    { modes = { "n" }, rhs = "<Cmd>WritingMode add project<CR>", desc = "Add the word to the project list" },
+    { modes = { "n" }, rhs = "<Cmd>Papermode add project<CR>", desc = "Add the word to the project list" },
   },
 }
 
----@class writing-mode.BufferKey
+---@class papermode.BufferKey
 ---@field mode string
 ---@field key string
 ---@field plug string
 ---@field original? table<string, any> The buffer's mapping that it replaced, as maparg() gives it
 
 -- Keys set in each buffer in writing mode
----@type table<integer, writing-mode.BufferKey[]>
+---@type table<integer, papermode.BufferKey[]>
 local attached = {}
 
 -- Last key set for toggle, which works in every buffer
@@ -52,7 +52,7 @@ local toggle_key ---@type string?
 ---@param action string
 ---@return string
 local function plug_name(action)
-  return ("<Plug>(writing-mode-%s)"):format((action:gsub("_", "-")))
+  return ("<Plug>(papermode-%s)"):format((action:gsub("_", "-")))
 end
 
 --- The mapping of a key in the current buffer
@@ -71,7 +71,7 @@ function M.attach(buf)
   if attached[buf] then
     return
   end
-  local keys = {} ---@type writing-mode.BufferKey[]
+  local keys = {} ---@type papermode.BufferKey[]
   attached[buf] = keys
   vim.api.nvim_buf_call(buf, function()
     for action, key in pairs(config.options.keymaps) do
@@ -108,7 +108,7 @@ function M.detach(buf)
   end)
 end
 
---- Create the <Plug> mappings, such as <Plug>(writing-mode-add-personal), and set the user's keys
+--- Create the <Plug> mappings, such as <Plug>(papermode-add-personal), and set the user's keys
 function M.setup()
   for action, mappings in pairs(actions) do
     for _, mapping in ipairs(mappings) do

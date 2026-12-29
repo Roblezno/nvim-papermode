@@ -2,16 +2,16 @@
 -- a quote or bracket is often typed alone. In code cells and the YAML header they work as usual
 -- HELP: :help blink-cmp, :help mini.pairs
 
-local config = require("writing-mode.config")
-local markdown = require("writing-mode.markdown")
+local config = require("papermode.config")
+local markdown = require("papermode.markdown")
 
 local M = {}
 
----@class writing-mode.CompletionState
+---@class papermode.CompletionState
 ---@field paused boolean Whether mini.pairs is paused here
 ---@field original? boolean vim.b.minipairs_disable from before the pause
 
----@type table<integer, writing-mode.CompletionState>
+---@type table<integer, papermode.CompletionState>
 local attached = {}
 
 --- Whether completion should stay out of the way at the cursor of the current window
@@ -62,7 +62,7 @@ end
 ---@param buf integer
 ---@return integer
 local function create_group(buf)
-  return vim.api.nvim_create_augroup("writing-mode.completion." .. buf, { clear = true })
+  return vim.api.nvim_create_augroup("papermode.completion." .. buf, { clear = true })
 end
 
 --- Start keeping completion and auto-pairs quiet in the prose of a buffer

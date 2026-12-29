@@ -2,8 +2,8 @@
 -- the paragraphs that were edited
 -- HELP: :help TextChangedI, :help BufWritePre, :help fo-table
 
-local config = require("writing-mode.config")
-local format = require("writing-mode.format")
+local config = require("papermode.config")
+local format = require("papermode.format")
 
 local M = {}
 
@@ -11,11 +11,11 @@ local M = {}
 ---@diagnostic disable-next-line: deprecated
 local diff = vim.text and vim.text.diff or vim.diff
 
----@class writing-mode.AutoformatState
+---@class papermode.AutoformatState
 ---@field baseline string The document when it was last saved or read, or when the mode started
 ---@field original? { textwidth: integer, formatoptions: string } Options from before the mode
 
----@type table<integer, writing-mode.AutoformatState>
+---@type table<integer, papermode.AutoformatState>
 local attached = {}
 
 ---@param buf integer
@@ -80,7 +80,7 @@ end
 ---@param buf integer
 ---@return integer
 local function create_group(buf)
-  return vim.api.nvim_create_augroup("writing-mode.autoformat." .. buf, { clear = true })
+  return vim.api.nvim_create_augroup("papermode.autoformat." .. buf, { clear = true })
 end
 
 --- Start wrapping the prose of a buffer

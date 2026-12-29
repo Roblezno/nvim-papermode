@@ -2,17 +2,17 @@
 -- can't change, and the cursor and the marks stay where they were
 -- HELP: :help nvim_buf_set_text()
 
-local config = require("writing-mode.config")
-local markdown = require("writing-mode.markdown")
+local config = require("papermode.config")
+local markdown = require("papermode.markdown")
 
 local M = {}
 
----@class writing-mode.Block
+---@class papermode.Block
 ---@field first integer 1-based line
 ---@field last integer 1-based line, included
 ---@field col integer Byte where the text starts in the first line, after the indent and the list or quote markers
 
----@class writing-mode.Word
+---@class papermode.Word
 ---@field text string
 ---@field row integer 0-based line
 ---@field from integer Byte where it starts
@@ -56,7 +56,7 @@ end
 --- The paragraphs of a document, in order. Headings, tables, code cells and the YAML header are not paragraphs
 ---@param parser vim.treesitter.LanguageTree
 ---@param source string[] Lines of the document
----@return writing-mode.Block[]
+---@return papermode.Block[]
 local function find_blocks(parser, source)
   local blocks = {}
   ---@param node TSNode
@@ -82,7 +82,7 @@ end
 
 --- Whether a paragraph is one of the Pandoc tables that the markdown parser doesn't know
 ---@param lines string[] Lines of the document
----@param block writing-mode.Block
+---@param block papermode.Block
 ---@return boolean
 local function is_table(lines, block)
   for i = block.first, block.last do
@@ -112,14 +112,14 @@ local function is_fixed(text)
     or (command ~= nil and block_commands[command] == true)
 end
 
----@class writing-mode.Line
+---@class papermode.Line
 ---@field row integer 0-based line
 ---@field col integer Byte where its text starts
 ---@field text string
 
 --- Split consecutive lines into words
----@param lines writing-mode.Line[]
----@return writing-mode.Word[]
+---@param lines papermode.Line[]
+---@return papermode.Word[]
 local function split_words(lines)
   local texts = {}
   for i, line in ipairs(lines) do
@@ -127,7 +127,7 @@ local function split_words(lines)
   end
   local spans = markdown.find_spans(table.concat(texts, "\n"))
 
-  local words = {} ---@type writing-mode.Word[]
+  local words = {} ---@type papermode.Word[]
   local offset = 0 -- of the line, in the joined text
   local span = 1
   for _, line in ipairs(lines) do
@@ -154,7 +154,7 @@ local function split_words(lines)
   return words
 end
 
----@class writing-mode.Edit
+---@class papermode.Edit
 ---@field row integer
 ---@field col integer
 ---@field end_row integer
@@ -162,10 +162,10 @@ end
 ---@field text string[]
 
 --- Work out the space between the words of some consecutive lines
----@param lines writing-mode.Line[]
+---@param lines papermode.Line[]
 ---@param source string[] Lines of the document
 ---@param prefix string Indent and quote markers of the lines after the first one
----@param edits writing-mode.Edit[] Where the changes are added
+---@param edits papermode.Edit[] Where the changes are added
 local function wrap(lines, source, prefix, edits)
   local words = split_words(lines)
   local width = config.options.width
@@ -227,7 +227,7 @@ end
 
 --- Lines between \begin{...} and \end{...}. Blank lines split them into several paragraphs, so they are looked for in
 --- all of them, in order
----@param blocks writing-mode.Block[]
+---@param blocks papermode.Block[]
 ---@param source string[]
 ---@return table<integer, true>
 local function find_environments(blocks, source)
@@ -247,10 +247,10 @@ local function find_environments(blocks, source)
   return inside
 end
 
----@param block writing-mode.Block
+---@param block papermode.Block
 ---@param source string[]
 ---@param environments table<integer, true>
----@param edits writing-mode.Edit[]
+---@param edits papermode.Edit[]
 ---@param from integer 1-based line of the paragraph where the changes can start
 local function wrap_block(block, source, environments, edits, from)
   if is_table(source, block) then
@@ -261,7 +261,7 @@ local function wrap_block(block, source, environments, edits, from)
   local prefix = first_prefix:gsub("[^>%s]", " ")
   local _, quotes = prefix:gsub(">", "")
 
-  local pending = {} ---@type writing-mode.Line[]
+  local pending = {} ---@type papermode.Line[]
   local function flush()
     wrap(pending, source, prefix, edits)
     pending = {}
@@ -304,9 +304,9 @@ local function wrap_block(block, source, environments, edits, from)
 end
 
 --- Drop the change that would remove the space just typed before the cursor
----@param edits writing-mode.Edit[]
+---@param edits papermode.Edit[]
 ---@param buf integer
----@return writing-mode.Edit[]
+---@return papermode.Edit[]
 local function keep_typed_space(edits, buf)
   if buf ~= vim.api.nvim_get_current_buf() or vim.api.nvim_get_mode().mode:sub(1, 1) ~= "i" then
     return edits
@@ -321,7 +321,7 @@ local function keep_typed_space(edits, buf)
 end
 
 ---@param buf integer
----@param select fun(block: writing-mode.Block): integer? Line where the changes to a paragraph can start; nil skips it
+---@param select fun(block: papermode.Block): integer? Line where the changes to a paragraph can start; nil skips it
 ---@return boolean ok
 ---@return string? message Why it couldn't be done
 local function format_blocks(buf, select)
@@ -337,7 +337,7 @@ local function format_blocks(buf, select)
   local blocks = find_blocks(parser, source)
   local environments = find_environments(blocks, source)
 
-  local edits = {} ---@type writing-mode.Edit[]
+  local edits = {} ---@type papermode.Edit[]
   -- strdisplaywidth() measures tabs with the options of the current window
   vim.api.nvim_buf_call(buf, function()
     for _, block in ipairs(blocks) do
