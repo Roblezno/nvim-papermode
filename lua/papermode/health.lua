@@ -6,6 +6,7 @@ local config = require("papermode.config")
 local format = require("papermode.format")
 local grammar = require("papermode.grammar")
 local mode = require("papermode.mode")
+local progress = require("papermode.progress")
 local spelling = require("papermode.spelling")
 local wordlists = require("papermode.wordlists")
 
@@ -87,6 +88,11 @@ local function check_grammar()
   end
   vim.health.ok(("%s: %s"):format(grammar.program, vim.fn.fnamemodify(path, ":~")))
   local moments = { save = "on opening and saving", edit = "on every change" }
+  if progress.has_snacks() then
+    vim.health.ok("snacks.nvim shows a bar while LTeX+ loads")
+  else
+    vim.health.info("The notifier of snacks.nvim is not on or not loaded yet: a message shows that LTeX+ is loading")
+  end
   vim.health.info(("Checked %s, with up to %d MB for the documents"):format(moments[options.check], options.memory))
 end
 

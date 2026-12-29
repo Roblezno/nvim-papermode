@@ -6,6 +6,7 @@ local config = require("papermode.config")
 local dismissed = require("papermode.dismissed")
 local ignore = require("papermode.ignore")
 local markdown = require("papermode.markdown")
+local progress = require("papermode.progress")
 local spelling = require("papermode.spelling")
 
 local M = {}
@@ -234,6 +235,7 @@ local handlers = {
     if not buf or ctx.client_id ~= client_id then
       return
     end
+    progress.finish("success", ("Grammar ready (%s)"):format(loaded))
     -- They are updated a moment after typing, and the text that was checked can be newer
     ignore.refresh(buf)
     params.diagnostics = vim.tbl_filter(function(problem)
@@ -247,6 +249,13 @@ local handlers = {
 local function stop()
   local client = client_id and vim.lsp.get_client_by_id(client_id)
   client_id, loaded = nil, nil
+  -- Later, because Neovim can show the messages of a typed command in another place, and the first one would stay
+  vim.schedule(function()
+    -- With another language, the same message goes on
+    if not client_id then
+      progress.finish("cancel", "Grammar check stopped")
+    end
+  end)
   if not client then
     return
   end
@@ -307,6 +316,7 @@ local function connect(buf)
     stop()
     loaded = language
   end
+  local is_new = client_id == nil
   local id = vim.lsp.start({
     name = "papermode-grammar",
     cmd = function(dispatchers)
@@ -327,6 +337,12 @@ local function connect(buf)
       end
       if client_id == exited then
         client_id = nil
+        vim.schedule(function()
+          -- Another one can have started meanwhile
+          if not client_id then
+            progress.finish("failed", "LTeX+ has stopped with an error")
+          end
+        end)
       end
     end,
   }, {
@@ -337,6 +353,14 @@ local function connect(buf)
   })
   -- If this document fails, the server can still be running for the others
   client_id = id or client_id
+  if id and is_new then
+    -- Later, because after the message of :write it would need a second line, and Neovim would ask to press ENTER
+    vim.schedule(function()
+      if client_id == id then
+        progress.start(("Loading grammar (%s)"):format(language))
+      end
+    end)
+  end
 end
 
 --- Check a document again, after its language has changed
