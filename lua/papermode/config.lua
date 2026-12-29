@@ -59,7 +59,7 @@ M.defaults = {
 ---@type papermode.Grammar
 local grammar_defaults = {
   check = "save",
-  memory = 512,
+  memory = 1024, -- 512 is enough for most languages, but German doesn't fit, and LTeX+ stops answering
 }
 
 local actions = { "toggle", "format", "lang", "fix", "correct", "add_personal", "add_project" }

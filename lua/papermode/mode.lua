@@ -89,7 +89,7 @@ end
 ---@param state papermode.State
 local function start(buf, state)
   -- Before the windows turn 'spell' on, so Neovim doesn't load the dictionary of the previous language
-  spelling.attach(buf)
+  spelling.attach(buf, grammar.recheck)
   ignore.attach(buf)
 
   -- The current window goes first, so its options are the ones saved

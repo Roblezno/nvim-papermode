@@ -5,6 +5,7 @@
 local config = require("papermode.config")
 local ignore = require("papermode.ignore")
 local markdown = require("papermode.markdown")
+local spelling = require("papermode.spelling")
 
 local M = {}
 
@@ -25,13 +26,36 @@ local language_ids = {
 -- that exist but are confused with another one, which Neovim can't find
 local dictionary_rules = { "^MORFOLOGIK_", "^HUNSPELL_", "SPELLER_RULE$", "_MULTITOKEN_SPELLING" }
 
+---@param names string Separated by spaces
+---@return table<string, true>
+local function set(names)
+  local result = {}
+  for name in names:gmatch("%S+") do
+    result[name] = true
+  end
+  return result
+end
+
+-- The languages of LTeX+. With any other one it stops checking, and only says so in its log
+local languages = set("ar ast be br ca da de el en eo es fa fr ga gl it ja km nl pl pt ro ru sk sl sv ta tl uk zh")
+local regions =
+  set("de-AT de-CH de-DE en-AU en-CA en-GB en-NZ en-US en-ZA es-AR fr-BE fr-CA fr-CH nl-BE pt-AO pt-BR pt-MZ pt-PT")
+-- Languages with rules that depend on the region, for the documents that don't say which one
+local default_regions = { de = "de-DE", en = "en-US" }
+
+-- What Java exits with when its memory is full
+local out_of_memory = 3
+
 ---@type table<integer, true>
 local attached = {}
 
 -- The server is the same for all the documents, because each one would take around 1 GB of memory
 local client_id ---@type integer?
 
-local warned = false
+-- The only language it checks. LTeX+ keeps in memory every language it has used, so another one needs a new server
+local loaded ---@type string?
+
+local warned = {} ---@type table<string, true>
 
 --- The name that LTeX+ gives to the kind of document in a buffer, or nil if it can't check it
 ---@param buf integer
@@ -40,12 +64,106 @@ local function language_id(buf)
   return markdown.parser(buf) and "markdown" or language_ids[vim.bo[buf].filetype]
 end
 
+---@param message string
+local function warn_once(message)
+  if not warned[message] then
+    warned[message] = true
+    vim.notify("Papermode: the grammar is not checked" .. message, vim.log.levels.WARN)
+  end
+end
+
+--- The language of a document as LTeX+ writes it, or nil if it doesn't know it. LTeX+ only takes one, so it is the first
+--- when the typos are checked in several
+---@param buf integer
+---@return string?
+function M.language(buf)
+  local code = vim.trim(vim.split(spelling.code(buf), ",", { plain = true })[1])
+  local language, region = code:lower():match("^(%a+)[-_]?(%a*)")
+  if not (language and languages[language]) then
+    return nil
+  end
+  local full = language .. "-" .. region:upper()
+  return regions[full] and full or default_regions[language] or language
+end
+
+--- The same, with a warning if LTeX+ doesn't know it
+---@param buf integer
+---@return string?
+local function language_or_warn(buf)
+  local language = M.language(buf)
+  if not language then
+    warn_once((" in %q, LTeX+ doesn't know that language"):format(spelling.code(buf)))
+  end
+  return language
+end
+
+---@param buf integer
+---@return boolean
+local function is_connected(buf)
+  return client_id ~= nil and vim.lsp.buf_is_attached(buf, client_id)
+end
+
+--- The document of this module that has an address
+---@param uri string
+---@return integer? buf
+local function find_buffer(uri)
+  for buf in pairs(attached) do
+    if vim.api.nvim_buf_is_loaded(buf) and vim.lsp.util.make_text_document_params(buf).uri == uri then
+      return buf
+    end
+  end
+end
+
+--- Hide the `lang:` of the YAML header from LTeX+, which would follow it even after choosing another language, and would
+--- not check documents with codes such as es-ES. The text keeps its length, so the problems are found in their place
+---@param text string
+---@return string
+local function hide_lang(text)
+  if not text:find("^%-%-%-%s*\n") then
+    return text
+  end
+  local _, dashes = text:find("\n%-%-%-", 4)
+  local _, dots = text:find("\n%.%.%.", 4)
+  local last = math.min(dashes or #text, dots or #text)
+  local header = text:sub(1, last):gsub("\nlang(%s*:)", "\n____%1")
+  return header .. text:sub(last + 1)
+end
+
+--- Start LTeX+, with the header hidden in all that it receives
+---@param dispatchers vim.lsp.rpc.Dispatchers
+---@param memory integer
+---@return vim.lsp.rpc.Client
+local function start_program(dispatchers, memory)
+  -- Java takes the last limit, so the one of the option wins over the user's own variable. Without the other option, a
+  -- program with its memory full keeps a processor busy and doesn't end, not even when Neovim does
+  local java_options = ("%s -Xmx%dm -XX:+ExitOnOutOfMemoryError"):format(vim.env.JAVA_OPTS or "", memory)
+  local rpc = vim.lsp.rpc.start({ M.program }, dispatchers, { env = { JAVA_OPTS = vim.trim(java_options) } })
+  local notify = rpc.notify
+  ---@diagnostic disable-next-line: duplicate-set-field
+  rpc.notify = function(method, params)
+    if method == "textDocument/didOpen" then
+      params.textDocument.text = hide_lang(params.textDocument.text)
+    elseif method == "textDocument/didChange" then
+      -- LTeX+ asks for the whole text in each change
+      for _, change in ipairs(params.contentChanges) do
+        change.text = hide_lang(change.text)
+      end
+    end
+    return notify(method, params)
+  end
+  return rpc
+end
+
 --- What LTeX+ asks for each time it checks a document
+---@param uri? string
 ---@return table
-local function settings()
+local function settings(uri)
   local options = config.options.grammar
+  local buf = uri and find_buffer(uri)
+  local language = buf and language_or_warn(buf)
   return {
-    enabled = true,
+    enabled = language ~= nil and language == loaded,
+    language = language,
     checkFrequency = options and options.check or "manual",
     -- By default it writes the text of the document in Neovim's LSP log
     ["ltex-ls"] = { logLevel = "severe" },
@@ -84,30 +202,49 @@ end
 
 local handlers = {
   ---@param params lsp.ConfigurationParams
-  ["workspace/configuration"] = function(_, params)
+  ---@param ctx lsp.HandlerContext
+  ["workspace/configuration"] = function(_, params, ctx)
     return vim.tbl_map(function(item)
-      return item.section == "ltex" and settings() or vim.NIL
+      if item.section ~= "ltex" then
+        return vim.NIL
+      end
+      -- A server that is being stopped must not load the new language
+      return ctx.client_id == client_id and settings(item.scopeUri) or { enabled = false }
     end, params.items)
   end,
   ---@param params lsp.PublishDiagnosticsParams
   ---@param ctx lsp.HandlerContext
   ["textDocument/publishDiagnostics"] = function(err, params, ctx)
-    for buf in pairs(attached) do
-      if vim.api.nvim_buf_is_loaded(buf) and vim.lsp.util.make_text_document_params(buf).uri == params.uri then
-        -- They are updated a moment after typing, and the text that was checked can be newer
-        ignore.refresh(buf)
-        params.diagnostics = vim.tbl_filter(function(problem)
-          return is_wanted(buf, problem)
-        end, params.diagnostics)
-        vim.lsp.diagnostic.on_publish_diagnostics(err, params, ctx)
-        return
-      end
+    local buf = find_buffer(params.uri)
+    -- An answer that arrives after the mode has ended, or from the server of the previous language, is not shown
+    if not buf or ctx.client_id ~= client_id then
+      return
     end
-    -- An answer that arrives after the mode has ended is not shown
+    -- They are updated a moment after typing, and the text that was checked can be newer
+    ignore.refresh(buf)
+    params.diagnostics = vim.tbl_filter(function(problem)
+      return is_wanted(buf, problem)
+    end, params.diagnostics)
+    vim.lsp.diagnostic.on_publish_diagnostics(err, params, ctx)
   end,
 }
 
---- Send a document to LTeX+, which is started if it is not running
+--- Stop LTeX+, which also takes its marks away from the documents
+local function stop()
+  local client = client_id and vim.lsp.get_client_by_id(client_id)
+  client_id, loaded = nil, nil
+  if not client then
+    return
+  end
+  for _, buf in ipairs(vim.tbl_keys(client.attached_buffers)) do
+    vim.lsp.buf_detach_client(buf, client.id)
+  end
+  -- It has nothing to save, and in the middle of a check it would take long to end
+  client:stop(1000)
+end
+
+--- Send a document to LTeX+, which is started if it is not running, or if it is running with another language. The
+--- documents in the previous language are not checked until they are saved
 ---@param buf integer
 local function connect(buf)
   local options = config.options.grammar
@@ -117,23 +254,34 @@ local function connect(buf)
     return
   end
   if vim.fn.executable(M.program) == 0 then
-    if not warned then
-      warned = true
-      local message = "Papermode: the grammar is not checked, %s is not installed or not in the PATH"
-      vim.notify(message:format(M.program), vim.log.levels.WARN)
-    end
+    warn_once((", %s is not installed or not in the PATH"):format(M.program))
     return
+  end
+  local language = language_or_warn(buf)
+  if not language then
+    return
+  end
+  if language ~= loaded then
+    stop()
+    loaded = language
   end
   local id = vim.lsp.start({
     name = "papermode-grammar",
-    cmd = { M.program },
-    -- Java takes the last limit, so the one of the option wins over the user's own variable
-    cmd_env = { JAVA_OPTS = vim.trim(("%s -Xmx%dm"):format(vim.env.JAVA_OPTS or "", options.memory)) },
+    cmd = function(dispatchers)
+      return start_program(dispatchers, options.memory)
+    end,
     get_language_id = function(b, filetype)
       return language_id(b) or filetype
     end,
     handlers = handlers,
-    on_exit = function(_, _, exited)
+    on_exit = function(code, _, exited)
+      if code == out_of_memory then
+        local message =
+          "Papermode: LTeX+ needs more than %d MB. Raise grammar.memory in setup(), and save to start it again"
+        vim.schedule(function()
+          vim.notify(message:format(options.memory), vim.log.levels.WARN)
+        end)
+      end
       if client_id == exited then
         client_id = nil
       end
@@ -148,19 +296,42 @@ local function connect(buf)
   client_id = id or client_id
 end
 
---- Take a document back from LTeX+, which is stopped after the last one
+--- Check a document again, after its language has changed
 ---@param buf integer
-local function disconnect(buf)
-  local client = client_id and vim.lsp.get_client_by_id(client_id)
-  if not client then
+function M.recheck(buf)
+  if not attached[buf] then
     return
   end
-  if vim.lsp.buf_is_attached(buf, client.id) then
-    vim.lsp.buf_detach_client(buf, client.id)
+  local client = client_id and vim.lsp.get_client_by_id(client_id)
+  local language = M.language(buf)
+  if not (client and is_connected(buf)) or (language and language ~= loaded) then
+    connect(buf)
+  elseif client.initialized then
+    -- With the text, because without it LTeX+ reads the file, where the header is not hidden. Before it is initialized
+    -- there is nothing to do: it asks for the language when it is ready
+    local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") .. "\n"
+    client:request("workspace/executeCommand", {
+      command = "_ltex.checkDocument",
+      arguments = {
+        {
+          uri = vim.lsp.util.make_text_document_params(buf).uri,
+          codeLanguageId = language_id(buf),
+          text = hide_lang(text),
+        },
+      },
+    }, function() end, buf)
   end
-  if next(attached) == nil then
-    client_id = nil
-    client:stop()
+end
+
+--- Take a document back from LTeX+, which is stopped after the last one that it checks
+---@param buf integer
+local function disconnect(buf)
+  if client_id and is_connected(buf) then
+    vim.lsp.buf_detach_client(buf, client_id)
+  end
+  -- The ones left can all be in another language
+  if not vim.iter(pairs(attached)):any(is_connected) then
+    stop()
   end
 end
 
