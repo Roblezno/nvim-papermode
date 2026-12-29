@@ -65,6 +65,13 @@ local function language_id(buf)
   return markdown.parser(buf) and "markdown" or language_ids[vim.bo[buf].filetype]
 end
 
+--- LTeX+ knows the documents by their file
+---@param buf integer
+---@return boolean
+local function is_file(buf)
+  return vim.bo[buf].buftype == "" and vim.api.nvim_buf_get_name(buf) ~= ""
+end
+
 ---@param message string
 local function warn_once(message)
   if not warned[message] then
@@ -285,9 +292,7 @@ local commands = {
 ---@param buf integer
 local function connect(buf)
   local options = config.options.grammar
-  -- LTeX+ knows the documents by their file
-  local is_file = vim.bo[buf].buftype == "" and vim.api.nvim_buf_get_name(buf) ~= ""
-  if not (options and is_file and language_id(buf)) then
+  if not (options and is_file(buf) and language_id(buf)) then
     return
   end
   if vim.fn.executable(M.program) == 0 then
@@ -359,6 +364,27 @@ function M.recheck(buf)
       },
     }, function() end, buf)
   end
+end
+
+--- What happens with the grammar of a document in writing mode, for the health check
+---@param buf integer
+---@return "checked"|"other_language"|"not_running"|"unknown_language"|"no_file"|"unsupported" status
+---@return string? language The one that LTeX+ is checking now
+function M.status(buf)
+  if not language_id(buf) then
+    return "unsupported"
+  elseif not is_file(buf) then
+    return "no_file"
+  end
+  local language = M.language(buf)
+  if not language then
+    return "unknown_language"
+  elseif is_connected(buf) and language == loaded then
+    return "checked", loaded
+  elseif client_id then
+    return "other_language", loaded
+  end
+  return "not_running"
 end
 
 --- Take a document back from LTeX+, which is stopped after the last one that it checks
