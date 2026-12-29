@@ -1,16 +1,19 @@
--- <Plug> mappings for every action, for the user to give them keys. They do nothing until then, so they can't get in the way
--- of other mappings
--- HELP: :help <Plug>, :help lua-plugin-keymaps
+-- <Plug> mappings for every action, and the keys that the user gives them in the options. No action has a key by default, so
+-- they can't get in the way of other mappings
+-- HELP: :help <Plug>, :help lua-plugin-keymaps, :help maparg(), :help mapset()
+
+local config = require("writing-mode.config")
 
 local M = {}
 
----@class writing-mode.Action
+---@class writing-mode.Mapping
 ---@field modes string[]
 ---@field rhs string
 ---@field desc string
+---@field plug_only? boolean Whether the option leaves these modes out
 
 -- They run the subcommands of :WritingMode, which also tell the user why something couldn't be done
----@type table<string, writing-mode.Action[]>
+---@type table<string, writing-mode.Mapping[]>
 local actions = {
   toggle = { { modes = { "n" }, rhs = "<Cmd>WritingMode<CR>", desc = "Toggle writing mode" } },
   format = {
@@ -19,25 +22,112 @@ local actions = {
     { modes = { "x" }, rhs = ":WritingMode format<CR>", desc = "Wrap the prose of the selection" },
   },
   lang = { { modes = { "n" }, rhs = "<Cmd>WritingMode lang<CR>", desc = "Choose the document language" } },
-  fix = { { modes = { "n", "i" }, rhs = "<Cmd>WritingMode fix<CR>", desc = "Fix the last typo" } },
+  fix = {
+    { modes = { "n" }, rhs = "<Cmd>WritingMode fix<CR>", desc = "Fix the last typo" },
+    -- A key that starts with a printable leader would make Neovim wait each time it is typed
+    { modes = { "i" }, rhs = "<Cmd>WritingMode fix<CR>", desc = "Fix the last typo", plug_only = true },
+  },
   correct = { { modes = { "n" }, rhs = "<Cmd>WritingMode correct<CR>", desc = "Open the correction menu" } },
-  ["add-personal"] = {
+  add_personal = {
     { modes = { "n" }, rhs = "<Cmd>WritingMode add personal<CR>", desc = "Add the word to the personal list" },
   },
-  ["add-project"] = {
+  add_project = {
     { modes = { "n" }, rhs = "<Cmd>WritingMode add project<CR>", desc = "Add the word to the project list" },
   },
 }
 
---- Create the mappings: <Plug>(writing-mode-toggle), <Plug>(writing-mode-format) and so on
-function M.setup()
-  for name, mappings in pairs(actions) do
-    for _, mapping in ipairs(mappings) do
-      vim.keymap.set(mapping.modes, ("<Plug>(writing-mode-%s)"):format(name), mapping.rhs, {
-        desc = mapping.desc,
-        silent = true,
-      })
+---@class writing-mode.BufferKey
+---@field mode string
+---@field key string
+---@field plug string
+---@field original? table<string, any> The buffer's mapping that it replaced, as maparg() gives it
+
+-- Keys set in each buffer in writing mode
+---@type table<integer, writing-mode.BufferKey[]>
+local attached = {}
+
+-- Last key set for toggle, which works in every buffer
+local toggle_key ---@type string?
+
+---@param action string
+---@return string
+local function plug_name(action)
+  return ("<Plug>(writing-mode-%s)"):format((action:gsub("_", "-")))
+end
+
+--- The mapping of a key in the current buffer
+---@param mode string
+---@param key string
+---@param is_local boolean Whether to look for one of the buffer or a global one
+---@return table<string, any>?
+local function find_mapping(mode, key, is_local)
+  local mapping = vim.fn.maparg(key, mode, false, true)
+  return mapping.buffer == (is_local and 1 or 0) and mapping or nil
+end
+
+--- Set the user's keys in a buffer, except the one for toggle
+---@param buf integer
+function M.attach(buf)
+  if attached[buf] then
+    return
+  end
+  local keys = {} ---@type writing-mode.BufferKey[]
+  attached[buf] = keys
+  vim.api.nvim_buf_call(buf, function()
+    for action, key in pairs(config.options.keymaps) do
+      for _, mapping in ipairs(action ~= "toggle" and actions[action] or {}) do
+        for _, mode in ipairs(mapping.plug_only and {} or mapping.modes) do
+          local plug = plug_name(action)
+          table.insert(keys, { mode = mode, key = key, plug = plug, original = find_mapping(mode, key, true) })
+          vim.keymap.set(mode, key, plug, { buffer = buf, desc = mapping.desc })
+        end
+      end
     end
+  end)
+end
+
+--- Remove the keys from a buffer and give it back the mappings that they replaced
+---@param buf integer
+function M.detach(buf)
+  local keys = attached[buf]
+  if not keys then
+    return
+  end
+  attached[buf] = nil
+  vim.api.nvim_buf_call(buf, function()
+    for _, item in ipairs(keys) do
+      local current = find_mapping(item.mode, item.key, true)
+      -- Something else can have changed or removed the mapping meanwhile
+      if current and current.rhs == item.plug then
+        vim.keymap.del(item.mode, item.key, { buffer = buf })
+        if item.original then
+          vim.fn.mapset(item.mode, false, item.original)
+        end
+      end
+    end
+  end)
+end
+
+--- Create the <Plug> mappings, such as <Plug>(writing-mode-add-personal), and set the user's keys
+function M.setup()
+  for action, mappings in pairs(actions) do
+    for _, mapping in ipairs(mappings) do
+      vim.keymap.set(mapping.modes, plug_name(action), mapping.rhs, { desc = mapping.desc, silent = true })
+    end
+  end
+
+  -- The keys can be different from the ones of a previous setup()
+  local previous = toggle_key and find_mapping("n", toggle_key, false)
+  if previous and previous.rhs == plug_name("toggle") then
+    vim.keymap.del("n", toggle_key --[[@as string]])
+  end
+  toggle_key = config.options.keymaps.toggle
+  if toggle_key then
+    vim.keymap.set("n", toggle_key, plug_name("toggle"), { desc = actions.toggle[1].desc })
+  end
+  for _, buf in ipairs(vim.tbl_keys(attached)) do
+    M.detach(buf)
+    M.attach(buf)
   end
 end
 
