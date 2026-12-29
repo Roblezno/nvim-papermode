@@ -4,6 +4,7 @@
 
 local autoformat = require("papermode.autoformat")
 local completion = require("papermode.completion")
+local grammar = require("papermode.grammar")
 local ignore = require("papermode.ignore")
 local keymaps = require("papermode.keymaps")
 local spelling = require("papermode.spelling")
@@ -105,6 +106,7 @@ local function start(buf, state)
   autoformat.attach(buf)
   completion.attach(buf)
   keymaps.attach(buf)
+  grammar.attach(buf)
 end
 
 ---@param buf? integer Current buffer by default
@@ -137,6 +139,7 @@ function M.disable(buf)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     restore(state, win)
   end
+  grammar.detach(buf)
   ignore.detach(buf)
   spelling.detach(buf)
   autoformat.detach(buf)
@@ -178,6 +181,7 @@ function M.setup()
   for buf in pairs(states) do
     if M.is_active(buf) then
       autoformat.update(buf)
+      grammar.update(buf)
     end
   end
   local group = vim.api.nvim_create_augroup("papermode.mode", { clear = true })
