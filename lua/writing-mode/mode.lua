@@ -3,6 +3,7 @@
 -- HELP: :help local-options, :help vim.wo
 
 local autoformat = require("writing-mode.autoformat")
+local completion = require("writing-mode.completion")
 local ignore = require("writing-mode.ignore")
 local spelling = require("writing-mode.spelling")
 
@@ -105,6 +106,7 @@ function M.enable(buf)
     end
   end
   autoformat.attach(buf)
+  completion.attach(buf)
 end
 
 ---@param buf? integer Current buffer by default
@@ -122,6 +124,7 @@ function M.disable(buf)
   ignore.detach(buf)
   spelling.detach(buf)
   autoformat.detach(buf)
+  completion.detach(buf)
 end
 
 ---@param buf? integer Current buffer by default
