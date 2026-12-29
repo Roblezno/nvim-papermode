@@ -5,6 +5,7 @@ local completion = require("papermode.completion")
 local config = require("papermode.config")
 local format = require("papermode.format")
 local grammar = require("papermode.grammar")
+local latex = require("papermode.latex")
 local mode = require("papermode.mode")
 local preview = require("papermode.preview")
 local progress = require("papermode.progress")
@@ -98,26 +99,52 @@ local function check_grammar()
   vim.health.info(("Checked %s, with up to %d MB for the documents"):format(moments[options.check], options.memory))
 end
 
+--- Report a program that only the live output needs, so not having it is not a problem
+---@param label string
+---@param program string
+---@param documents string What it is for
+---@param version fun(): string?
+---@param advice string
+local function check_program(label, program, documents, version, advice)
+  local path = vim.fn.exepath(program)
+  if path == "" then
+    vim.health.info(("%s is not installed or not in the PATH. Only %s need it"):format(label, documents))
+    return
+  end
+  local number = version()
+  if number then
+    vim.health.ok(("%s %s, for %s: %s"):format(label, number, documents, vim.fn.fnamemodify(path, ":~")))
+  else
+    vim.health.warn(("%s doesn't work: %s"):format(label, path), { advice })
+  end
+end
+
 local function check_preview()
   vim.health.start("papermode: live output")
-  local path = vim.fn.exepath(quarto.program)
-  if path == "" then
-    vim.health.info("Quarto is not installed or not in the PATH. Only :Papermode preview needs it")
-    return
-  end
-  local version = quarto.version()
-  if not version then
-    vim.health.warn(("%s doesn't work"):format(path), { "Run `quarto check` in a terminal to see why" })
-    return
-  end
-  vim.health.ok(("Quarto %s: %s"):format(version, vim.fn.fnamemodify(path, ":~")))
-  vim.health.info(("Documents that don't declare an output format open in %s"):format(config.options.default_output))
+  local quarto_advice = "Run `quarto check` in a terminal to see why"
+  check_program("Quarto", quarto.program, "Quarto and Markdown documents", quarto.version, quarto_advice)
+  local latex_advice = "Run `latexmk --version` in a terminal to see why"
+  check_program("latexmk", latex.program, "LaTeX documents", latex.version, latex_advice)
+  vim.health.info(
+    ("Quarto and Markdown documents that don't declare an output format open in %s"):format(
+      config.options.default_output
+    )
+  )
+
   for _, running in ipairs(preview.running()) do
     local name = vim.fn.fnamemodify(running.file, ":~:.")
     if running.address then
       vim.health.ok(("%s: open in %s, at %s"):format(name, running.to, running.address))
     else
       vim.health.info(("%s: being rendered"):format(name))
+    end
+  end
+  for _, running in ipairs(latex.running()) do
+    local name = vim.fn.fnamemodify(running.main, ":~:.")
+    if running.is_open then
+      vim.health.ok(("%s: open in the PDF viewer, compiled on every save"):format(name))
+    else
+      vim.health.info(("%s: being compiled"):format(name))
     end
   end
 end
