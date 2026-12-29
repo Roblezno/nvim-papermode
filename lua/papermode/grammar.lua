@@ -2,6 +2,7 @@
 -- problems it finds are Neovim's diagnostics, and its fixes are code actions. Typos are left to Neovim's spell checker
 -- HELP: :help vim.lsp.start(), :help vim.diagnostic, :help gra
 
+local autocmd = require("papermode.autocmd")
 local config = require("papermode.config")
 local dismissed = require("papermode.dismissed")
 local ignore = require("papermode.ignore")
@@ -440,14 +441,15 @@ function M.attach(buf)
 
   -- Reading the file again takes the document back, and its filetype can be set later. Saving starts LTeX+ again if it has
   -- failed
-  vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost", "FileType" }, {
-    group = create_group(buf),
-    buffer = buf,
-    desc = "Check the grammar if it is not being checked yet",
-    callback = function()
+  autocmd.create(
+    create_group(buf),
+    { "BufReadPost", "BufWritePost", "FileType" },
+    buf,
+    "Check the grammar if it is not being checked yet",
+    function()
       connect(buf)
-    end,
-  })
+    end
+  )
 end
 
 --- Follow the options, which another setup() can have changed, in a buffer in writing mode

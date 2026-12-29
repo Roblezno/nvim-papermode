@@ -2,6 +2,7 @@
 -- belongs to the window; the language belongs to the buffer
 -- HELP: :help spell, :help 'spelllang', :help vim.ui.select()
 
+local autocmd = require("papermode.autocmd")
 local config = require("papermode.config")
 local wordlists = require("papermode.wordlists")
 
@@ -172,22 +173,18 @@ function M.attach(buf, on_change)
 
   local group = create_group(buf)
   -- Coming back to Neovim is when a pull can have changed the word lists
-  vim.api.nvim_create_autocmd({ "BufWritePost", "FocusGained" }, {
-    group = group,
-    buffer = buf,
-    desc = "Follow the language of the document and the changes in its word lists",
-    callback = function()
+  autocmd.create(
+    group,
+    { "BufWritePost", "FocusGained" },
+    buf,
+    "Follow the language of the document and the changes in its word lists",
+    function()
       refresh(buf)
-    end,
-  })
-  vim.api.nvim_create_autocmd("BufReadPost", {
-    group = group,
-    buffer = buf,
-    desc = "Set again the language, which filetype plugins can change",
-    callback = function()
-      refresh(buf, true)
-    end,
-  })
+    end
+  )
+  autocmd.create(group, "BufReadPost", buf, "Set again the language, which filetype plugins can change", function()
+    refresh(buf, true)
+  end)
 end
 
 --- Check a buffer in another language, until the mode ends

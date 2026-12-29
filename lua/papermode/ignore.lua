@@ -2,6 +2,7 @@
 -- gets an extmark with `spell = false`, which works with treesitter and with regex syntax
 -- HELP: :help nvim_buf_set_extmark(), :help spell-syntax
 
+local autocmd = require("papermode.autocmd")
 local config = require("papermode.config")
 local markdown = require("papermode.markdown")
 
@@ -336,24 +337,26 @@ function M.attach(buf)
   update(buf)
 
   local group = create_group(buf)
-  vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP" }, {
-    group = group,
-    buffer = buf,
-    desc = "Update the text that is not checked for typos",
-    callback = function()
+  autocmd.create(
+    group,
+    { "TextChanged", "TextChangedI", "TextChangedP" },
+    buf,
+    "Update the text that is not checked for typos",
+    function()
       schedule_update(buf)
-    end,
-  })
+    end
+  )
   -- Reading the file again removes the extmarks, and another filetype can have other rules
-  vim.api.nvim_create_autocmd({ "BufReadPost", "FileChangedShellPost", "FileType" }, {
-    group = group,
-    buffer = buf,
-    desc = "Find again the text that is not checked for typos",
-    callback = function()
+  autocmd.create(
+    group,
+    { "BufReadPost", "FileChangedShellPost", "FileType" },
+    buf,
+    "Find again the text that is not checked for typos",
+    function()
       set_options(buf)
       update(buf)
-    end,
-  })
+    end
+  )
 end
 
 --- Update the ignored spans now, for those who can't wait for the next update
