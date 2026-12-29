@@ -102,7 +102,7 @@ function M.is_quiet()
 end
 
 --- blink.cmp options that only open its menu in prose when it is asked for, to deep-merge into
---- require("blink.cmp").setup()
+--- require("blink.cmp").setup(). They also define the "papermode" source, the dictionary words, to add to sources.default
 ---@return table
 function M.blink_opts()
   return require("papermode.completion").blink_opts()

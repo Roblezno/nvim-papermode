@@ -10,6 +10,8 @@ where you want it, and your code buffers stay as they are.
 - Spell checks in the language of the document, skipping code, formulas, citations, links and anything else that isn't
   prose
 - Fixes the last typo without moving your cursor, or shows you a menu of suggestions
+- Completes words from your dictionaries and word lists when you ask for it, with
+  [blink.cmp](https://github.com/saghen/blink.cmp)
 - Can also check grammar and style with [LTeX+](https://github.com/ltex-plus/ltex-ls-plus), which runs on your computer
 - Shows the real HTML or PDF of your document next to Neovim, and updates it every time you save, with
   [Quarto](https://quarto.org) or LaTeX
@@ -36,7 +38,7 @@ There are no required plugins. These are optional, and papermode uses them if yo
 | Plugin | What it's for |
 |--------|---------------|
 | [snacks.nvim](https://github.com/folke/snacks.nvim) | Shows a progress bar while the grammar check loads and during the first render of the live output. See [snacks.nvim](#snacksnvim) |
-| [blink.cmp](https://github.com/saghen/blink.cmp) | Its completion menu stays closed while you write prose. See [blink.cmp](#blinkcmp) |
+| [blink.cmp](https://github.com/saghen/blink.cmp) | Its completion menu stays closed while you write prose, and has the words of your dictionaries when you open it. See [blink.cmp](#blinkcmp) |
 | [mini.pairs](https://github.com/nvim-mini/mini.pairs) | It's paused while you write prose. You don't need to configure anything |
 
 ## Installation
@@ -129,12 +131,26 @@ Merge the plugin's options into your blink.cmp setup. If both set the same optio
 ```lua
 require("blink.cmp").setup(vim.tbl_deep_extend("force", require("papermode").blink_opts(), {
   -- your blink.cmp options
+  sources = { default = { "lsp", "path", "snippets", "buffer", "papermode" } },
 }))
 ```
 
-With this, the menu only opens in prose when you ask for it. If you already have your own `completion.menu.auto_show`
-function, or use another completion plugin, call `require("papermode").is_quiet()` from it. It returns `true` when the
-menu should stay closed.
+With this, the menu only opens in prose when you ask for it, with `<C-space>` in blink.cmp's own keymaps.
+
+`"papermode"` is the source with the [dictionary words](#dictionary-words). Your list of sources replaces the default
+one, so write the others you use too, or leave `"papermode"` out if you don't want those words.
+
+If you already have your own `completion.menu.auto_show` function, call `require("papermode").is_quiet()` from it. It
+returns `true` when the menu should stay closed. Let the menus you open by hand through, or they can close before the
+dictionary words arrive:
+
+```lua
+auto_show = function(ctx)
+  return ctx.trigger.initial_kind == "manual" or not require("papermode").is_quiet()
+end
+```
+
+You can use `is_quiet()` with other completion plugins too, but the dictionary words need blink.cmp.
 
 ### snacks.nvim
 
@@ -172,6 +188,20 @@ the closest one.
 To share the project list, commit the `.add` files. Neovim compiles each one into a `.spl` file next to it, which you
 can add to `.gitignore`. After a pull, the lists are compiled again when you turn the mode on, save, or come back to
 Neovim.
+
+### Dictionary words
+
+If you use [blink.cmp](#blinkcmp), its menu can complete the word you're typing from the dictionaries of the document's
+language and your word lists. Type at least three letters of a word in your prose, with the mode on, and open the menu.
+Words that are already in the document come first.
+
+You can skip the accents and capitals: `anali` finds "análisis", and `Investigac` gives "Investigación". If you do type
+an accent, it counts.
+
+Many words can start with the same letters, so the menu gets the 200 shortest. Keep typing to reach the longer ones.
+
+Each dictionary is read once, in the background, when you start writing. A large one, such as the Spanish one, takes a
+couple of seconds and about 10 MB of memory.
 
 ## Grammar
 
@@ -297,7 +327,7 @@ They stay there when it stops.
 ```
 
 This tells you which dictionaries you have, whether LTeX+, Quarto and latexmk can be used, which live outputs are open
-and whether blink.cmp has the plugin's options.
+and whether blink.cmp has the plugin's options and the dictionary words.
 For each document with the mode on, it also shows the language, the word lists and what is happening with the grammar.
 
 ## Known limitations
@@ -307,6 +337,8 @@ For each document with the mode on, it also shows the language, the word lists a
 - Lines only break at spaces, so languages written without them, such as Chinese or Japanese, aren't wrapped
 - You can check a document in several languages at once (`:Papermode lang es,en`), but you can't set a different one for
   each paragraph. Grammar is only checked in the first one
+- Dictionary words are only offered from the third letter. Rare words are left out, and so are English forms that end in
+  `'s`
 - Grammar is only checked in documents saved to a file, in Markdown, LaTeX, Typst, reStructuredText, Org or AsciiDoc
 - The live output shows the last saved version of the document, never the unsaved changes
 - If you save while the first render is still running, Quarto can miss it. The plugin tells you to save again

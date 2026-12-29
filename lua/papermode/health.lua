@@ -226,7 +226,7 @@ local function check_blink()
   elseif type(auto_show) == "function" then
     vim.health.info(
       "blink.cmp has another auto_show function. For a quiet menu in prose, it has to use "
-        .. 'require("papermode").is_quiet()'
+        .. 'require("papermode").is_quiet(), as the README shows'
     )
   else
     vim.health.warn("The menu of blink.cmp opens by itself in prose", {
@@ -236,8 +236,41 @@ local function check_blink()
   end
 end
 
+--- Whether a list of sources of blink.cmp has the dictionary words. The user can also give a function, which may depend on
+--- the buffer, so it is not called
+---@param sources any
+---@return boolean
+local function has_source(sources)
+  return type(sources) == "table" and vim.list_contains(sources, "papermode")
+end
+
+local function check_dictionary_words()
+  local sources = vim.tbl_get(package.loaded["blink.cmp.config"] or {}, "sources")
+  if not sources then
+    return
+  end
+  local lists = vim.tbl_values(sources.per_filetype or {})
+  table.insert(lists, sources.default)
+  local listed = vim.iter(lists):any(has_source)
+  local defined = vim.tbl_get(sources, "providers", "papermode") ~= nil
+  if listed and defined then
+    vim.health.ok("The menu of blink.cmp has the dictionary words in prose")
+  elseif listed then
+    vim.health.error('"papermode" is in the sources of blink.cmp, which doesn\'t know it', {
+      'Merge require("papermode").blink_opts() into require("blink.cmp").setup()',
+    })
+  elseif vim.iter(lists):any(vim.is_callable) then
+    vim.health.info(
+      'A function chooses the sources of blink.cmp. For the dictionary words, it has to include "papermode"'
+    )
+  else
+    vim.health.info('For the dictionary words in the menu of blink.cmp, add "papermode" to its sources.default')
+  end
+end
+
 local function check_completion()
   vim.health.start("papermode: completion")
+  check_dictionary_words()
   if not config.options.completion then
     vim.health.info("completion = false: completion and auto-pairs work in prose as anywhere else")
     return

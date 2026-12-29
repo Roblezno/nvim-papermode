@@ -14,6 +14,10 @@ local M = {}
 
 ---@alias papermode.ListName "personal"|"project"
 
+---@class papermode.ListedWords
+---@field accepted string[]
+---@field rejected table<string, true> Marked as wrong, as zw does
+
 ---@type table<integer, papermode.WordlistsState>
 local attached = {}
 
@@ -212,6 +216,29 @@ function M.add(buf, name, word)
     return false, ("%q could not be added to the %s list: %s"):format(word or vim.fn.expand("<cword>"), name, reason)
   end
   return true
+end
+
+--- The words in the lists of a buffer. The text files are read, because they are small and always up to date
+---@param buf integer
+---@return papermode.ListedWords
+function M.words(buf)
+  local listed = { accepted = {}, rejected = {} }
+  local spellfile = vim.api.nvim_buf_call(buf, function()
+    return vim.bo.spellfile
+  end)
+  for _, path in ipairs(split(spellfile)) do
+    local ok, lines = pcall(vim.fn.readfile, path)
+    for _, line in ipairs(ok and lines or {}) do
+      -- Comments and settings start with # and /. Flags go after a slash, and ! is for the wrong words
+      local word, flags = line:match("^([^#/][^/]*)/?(.*)$")
+      if word and flags:find("!", 1, true) then
+        listed.rejected[word] = true
+      elseif word then
+        table.insert(listed.accepted, word)
+      end
+    end
+  end
+  return listed
 end
 
 --- Give a buffer its previous lists back
