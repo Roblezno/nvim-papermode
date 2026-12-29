@@ -22,8 +22,16 @@ where you want it, and your code buffers stay as they are.
 - A dictionary for each language you write in. English comes with Neovim, which offers to download the others the first
   time you need them (`:help spell-load`)
 - Optional: `ltex-ls-plus` in your `PATH`, if you want [grammar checking](#grammar)
-- Optional: [blink.cmp](https://github.com/saghen/blink.cmp) and
-  [mini.pairs](https://github.com/nvim-mini/mini.pairs), which the plugin knows how to keep quiet
+
+### Plugins
+
+There are no required plugins. These are optional, and papermode uses them if you have them:
+
+| Plugin | What it's for |
+|--------|---------------|
+| [snacks.nvim](https://github.com/folke/snacks.nvim) | Shows a progress bar while the grammar check loads. See [snacks.nvim](#snacksnvim) |
+| [blink.cmp](https://github.com/saghen/blink.cmp) | Its completion menu stays closed while you write prose. See [blink.cmp](#blinkcmp) |
+| [mini.pairs](https://github.com/nvim-mini/mini.pairs) | It's paused while you write prose. You don't need to configure anything |
 
 ## Installation
 
@@ -114,7 +122,16 @@ With this, the menu only opens in prose when you ask for it. If you already have
 function, or use another completion plugin, call `require("papermode").is_quiet()` from it. It returns `true` when the
 menu should stay closed.
 
-You don't need to configure anything for mini.pairs.
+### snacks.nvim
+
+Turn on its notifier to get the progress bar. Notifications go in the top right corner by default, and `top_down = false`
+moves all of them to the bottom right:
+
+```lua
+require("snacks").setup({
+  notifier = { enabled = true, top_down = false },
+})
+```
 
 ## Spelling
 
@@ -161,7 +178,7 @@ require("papermode").setup({
 
 The plugin starts LTeX+ when you turn the mode on and stops it after the last document. If you also enable LTeX+ in your
 LSP configuration, you'll see every problem twice. The first check takes around 10 seconds, and later ones are much
-faster.
+faster. While LTeX+ loads you'll see a progress bar if you have [snacks.nvim](#snacksnvim), or a message if you don't.
 
 Problems show up as normal Neovim diagnostics, and you fix them with code actions (`gra` by default). LTeX+ doesn't mark
 typos here, since the spell checker already does.
