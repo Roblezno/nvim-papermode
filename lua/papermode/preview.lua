@@ -4,6 +4,7 @@
 
 local config = require("papermode.config")
 local markdown = require("papermode.markdown")
+local progress = require("papermode.progress")
 local quarto = require("papermode.quarto")
 
 local M = {}
@@ -15,6 +16,8 @@ local is_windows = vim.fn.has("win32") == 1
 ---@field to? string The output format; nil while Quarto is asked which ones the document declares
 ---@field process? vim.SystemObj nil until then too
 ---@field output string[] What Quarto has printed, in pieces
+---@field recent string What it has printed since the last render that ended
+---@field timer? uv.uv_timer_t Waits for the rest of an error
 ---@field address? string Where the browser finds it; nil until the first render ends
 ---@field saved_early? boolean The document has been saved during the first render
 ---@field stopped? boolean By this module, so its end is not an error
@@ -25,6 +28,17 @@ local previews = {}
 -- Output formats that the user has chosen, by file. They last until Neovim closes
 ---@type table<string, string>
 local chosen = {}
+
+-- What Quarto has printed for each document the last time, by file. It is kept after the output stops, because a failed
+-- first render stops it
+---@type table<string, string[]>
+local logs = {}
+
+-- Quarto doesn't say when a failed render ends: it has, when nothing more is printed in this time, in milliseconds
+local error_pause = 400
+
+-- Longest reason in a notification, in characters. The log has all of it
+local max_reason = 200
 
 -- Always in the menu, after the ones that the document declares
 local common_formats = { "html", "pdf", "typst" }
@@ -44,26 +58,34 @@ local function name(preview)
   return vim.fs.basename(preview.file)
 end
 
---- What Quarto has printed, without the colors
+--- The name of its loading bar
+---@param buf integer
+---@return string
+local function bar(buf)
+  return "preview." .. buf
+end
+
+--- Goes in the messages of the bar, because another message at the same time would make Neovim ask to press ENTER
+---@param buf integer
+---@return string
+local function unsaved_note(buf)
+  return vim.bo[buf].modified and ", without the unsaved changes" or ""
+end
+
+--- Why the last render has failed, to show it to the user
 ---@param preview papermode.Preview
 ---@return string
-local function read_output(preview)
-  return (table.concat(preview.output):gsub("\27%[[%d;]*m", ""))
-end
-
--- Quarto has no stable format for its messages, so everything that is read from them is in these two functions
-
----@param output string
----@return string?
-local function find_address(output)
-  -- With the space after it, because it can arrive in pieces
-  return output:match("Browse at%s+(https?://%S+)%s")
-end
-
----@param output string
----@return string?
-local function find_error(output)
-  return output:match("ERROR: ([^\r\n]+)")
+local function reason_of(preview)
+  local reason = quarto.find_error(preview.recent)
+  if not reason then
+    return "see :Papermode preview log"
+  end
+  -- Paths as they are seen from the document
+  reason = reason:gsub(vim.pesc(vim.fs.dirname(preview.file) .. "/"), "")
+  if vim.fn.strchars(reason) > max_reason then
+    reason = vim.fn.strcharpart(reason, 0, max_reason) .. "…"
+  end
+  return reason
 end
 
 ---@param preview papermode.Preview
@@ -77,6 +99,9 @@ end
 ---@param preview papermode.Preview
 local function stop(preview)
   preview.stopped = true
+  if preview.timer then
+    preview.timer:stop()
+  end
   if not preview.process then
     return
   elseif is_windows then
@@ -88,11 +113,13 @@ local function stop(preview)
 end
 
 --- The first render has ended
+---@param buf integer
 ---@param preview papermode.Preview
-local function on_ready(preview)
+local function on_ready(buf, preview)
   if preview.stopped then
     return
   end
+  progress.finish(bar(buf), "success", ("%s is ready (%s)%s"):format(name(preview), preview.to, unsaved_note(buf)))
   open(preview)
   if preview.saved_early then
     -- Quarto only starts to follow the file now
@@ -101,9 +128,24 @@ local function on_ready(preview)
   end
 end
 
+--- A render after the first one has failed. Quarto goes on, and the browser keeps the last good output
+---@param preview papermode.Preview
+local function on_failed_update(preview)
+  if preview.stopped or not quarto.has_error(preview.recent) then
+    return
+  end
+  local message = "can't update the live output of %s: %s"
+  notify(message:format(name(preview), reason_of(preview)), vim.log.levels.ERROR)
+  preview.recent = ""
+end
+
 ---@param buf integer
 ---@param preview papermode.Preview
 local function on_exit(buf, preview)
+  if preview.timer then
+    preview.timer:close()
+    preview.timer = nil
+  end
   if previews[buf] == preview then
     previews[buf] = nil
   end
@@ -113,12 +155,14 @@ local function on_exit(buf, preview)
     -- Quarto does it when another document of the same website is opened
     notify(("Quarto has stopped the live output of %s"):format(name(preview)), vim.log.levels.WARN)
   else
-    local reason = find_error(read_output(preview)) or "it doesn't say why"
+    local reason = reason_of(preview)
     if reason:find("^Unknown format") then
       -- Probably mistyped, so the next time it isn't tried again
       chosen[preview.file] = nil
     end
-    notify(("Quarto can't render %s as %s: %s"):format(name(preview), preview.to, reason), vim.log.levels.ERROR)
+    local message = ("Quarto can't render %s as %s: %s"):format(name(preview), preview.to, reason)
+    -- In the place of the bar, so there is only one message
+    progress.finish(bar(buf), "failed", message)
   end
 end
 
@@ -176,12 +220,28 @@ local function run(buf, preview)
     end
     table.insert(preview.output, data)
     if not preview.address then
-      preview.address = find_address(read_output(preview))
+      preview.address = quarto.find_address(quarto.clean(table.concat(preview.output)))
       if preview.address then
         vim.schedule(function()
-          on_ready(preview)
+          on_ready(buf, preview)
         end)
       end
+    end
+    local _, recent = quarto.skip_finished(quarto.clean(preview.recent .. data))
+    preview.recent = recent
+    -- When the first render fails Quarto ends, and on_exit() tells the user
+    if not preview.timer or not preview.address then
+      return
+    elseif quarto.has_error(recent) then
+      preview.timer:start(
+        error_pause,
+        0,
+        vim.schedule_wrap(function()
+          on_failed_update(preview)
+        end)
+      )
+    else
+      preview.timer:stop()
     end
   end
 
@@ -198,9 +258,10 @@ local function run(buf, preview)
   end)
   if ok then
     preview.process = process
+    preview.timer = vim.uv.new_timer()
   else
     previews[buf] = nil
-    notify(("can't start Quarto: %s"):format(process), vim.log.levels.ERROR)
+    progress.finish(bar(buf), "failed", ("can't start Quarto: %s"):format(process))
   end
 end
 
@@ -235,15 +296,15 @@ function M.start(buf, to)
 
   local file = vim.api.nvim_buf_get_name(buf)
   local running = previews[buf]
-  if vim.bo[buf].modified then
-    notify("the document has unsaved changes, the live output shows the last saved version", vim.log.levels.WARN)
-  end
   if to then
     chosen[file] = to
   end
   if running and (not to or to == running.to) then
     if running.address then
       open(running)
+      if vim.bo[buf].modified then
+        notify("the document has unsaved changes, the live output shows the last saved version", vim.log.levels.WARN)
+      end
     else
       notify(("%s is still being rendered"):format(name(running)), vim.log.levels.INFO)
     end
@@ -251,8 +312,10 @@ function M.start(buf, to)
   end
 
   M.stop(buf)
-  local preview = { file = file, to = chosen[file], output = {} } ---@type papermode.Preview
+  local preview = { file = file, to = chosen[file], output = {}, recent = "" } ---@type papermode.Preview
   previews[buf] = preview
+  logs[file] = preview.output
+  progress.start(bar(buf), ("Rendering %s%s"):format(name(preview), unsaved_note(buf)))
   create_autocommands()
   if preview.to then
     run(buf, preview)
@@ -322,6 +385,34 @@ function M.stop(buf)
   end
   previews[buf] = nil
   stop(preview)
+  progress.finish(bar(buf), "cancel", ("%s: stopped"):format(name(preview)))
+  return true
+end
+
+--- Open a window with everything that Quarto has printed for a document the last time
+---@param buf integer
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.open_log(buf)
+  local file = vim.api.nvim_buf_get_name(buf)
+  local log = logs[file]
+  if not log or #log == 0 then
+    return false, "this document has had no live output yet"
+  end
+  local lines = vim.split(vim.trim(quarto.clean(table.concat(log))), "\n", { plain = true })
+  local scratch = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(scratch, 0, -1, false, lines)
+  vim.bo[scratch].modifiable = false
+  vim.bo[scratch].bufhidden = "wipe"
+  vim.keymap.set("n", "q", "<Cmd>close<CR>", { buffer = scratch, desc = "Close the log" })
+  local win = vim.api.nvim_open_win(scratch, true, { split = "below", win = 0 })
+  -- What has just happened is at the end. After an error, Quarto adds a trace of its own code that says nothing about the
+  -- document, so the error goes to the top of the window
+  local error_line = quarto.find_error_line(lines)
+  vim.api.nvim_win_set_cursor(win, { error_line or #lines, 0 })
+  if error_line then
+    vim.cmd.normal({ "zt", bang = true })
+  end
   return true
 end
 
