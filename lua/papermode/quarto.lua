@@ -25,6 +25,15 @@ local function declares_format(report)
   return false
 end
 
+--- Quarto's version, or nil if it doesn't answer
+---@return string?
+function M.version()
+  local ok, result = pcall(function()
+    return vim.system({ M.program, "--version" }, { text = true }):wait(5000)
+  end)
+  return ok and result.code == 0 and vim.trim(result.stdout) or nil
+end
+
 ---@param text string What `quarto inspect` prints
 ---@return string[]
 local function read_formats(text)
