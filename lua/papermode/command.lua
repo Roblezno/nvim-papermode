@@ -101,11 +101,14 @@ local subcommands = {
 ---@param pos integer Bytes of it before the cursor
 ---@return string[]
 local function complete(lead, line, pos)
-  -- The word before the one being typed is the name of a subcommand, or the command itself
-  local previous = line:sub(1, pos - #lead):match("(%S+)%s+$")
-  local subcommand = previous and subcommands[previous]
+  -- The word before the one being typed is the name of a subcommand, its value, or the command itself
+  local words = vim.split(line:sub(1, pos - #lead), "%s+", { trimempty = true })
+  local subcommand = subcommands[words[#words]]
+  local has_value = subcommands[words[#words - 1]] ~= nil
   local names = {}
-  if not subcommand then
+  if has_value then
+    return names
+  elseif not subcommand then
     names = vim.tbl_keys(subcommands)
   elseif subcommand.complete then
     names = subcommand.complete()

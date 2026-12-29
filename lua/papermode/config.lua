@@ -68,7 +68,7 @@ local function is_pattern_list(v)
     return false
   end
   for _, pattern in ipairs(v) do
-    -- Try each pattern now: a broken one would otherwise fail later, while writing
+    -- This finds some of the broken patterns. The rest only fail with certain texts, and ignore.lua leaves them out then
     if type(pattern) ~= "string" or pattern == "" or not pcall(string.find, "", pattern) then
       return false
     end
@@ -112,6 +112,13 @@ end
 ---@return papermode.Config
 function M.setup(opts)
   vim.validate("opts", opts, "table", true)
+  for name in pairs(opts or {}) do
+    if M.defaults[name] == nil then
+      local names = vim.tbl_keys(M.defaults)
+      table.sort(names)
+      error(("papermode: unknown option %q. They are %s"):format(name, table.concat(names, ", ")), 0)
+    end
+  end
   -- deepcopy so the merge never shares (and later mutates) the defaults' nested tables
   local cfg = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
   validate(cfg)
