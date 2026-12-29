@@ -31,6 +31,15 @@ local outputs = {}
 ---@type table<string, string>
 local logs = {}
 
+--- The version of latexmk, or nil if it doesn't answer
+---@return string?
+function M.version()
+  local ok, result = pcall(function()
+    return vim.system({ M.program, "--version" }, { text = true }):wait(5000)
+  end)
+  return ok and result.code == 0 and result.stdout:match("Version (%S+)") or nil
+end
+
 --- Whether a buffer holds a LaTeX document
 ---@param buf integer
 ---@return boolean
@@ -400,6 +409,12 @@ function M.start(buf, to)
   create_autocommands()
   compile(item)
   return true
+end
+
+--- The live outputs that are open or being compiled for the first time, for the health check
+---@return papermode.LatexOutput[]
+function M.running()
+  return vim.tbl_values(outputs)
 end
 
 --- Stop the live output of the document of a buffer

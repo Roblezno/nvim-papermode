@@ -365,7 +365,7 @@ function M.choose_output(buf)
   return true
 end
 
---- The live outputs that are open or being rendered, for the health check
+--- The live outputs of Quarto that are open or being rendered, for the health check
 ---@return papermode.Preview[]
 function M.running()
   return vim.tbl_values(previews)

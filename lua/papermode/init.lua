@@ -65,8 +65,8 @@ function M.correct()
   return require("papermode.corrections").correct()
 end
 
---- Open the live output of a document in the browser, or its address again if it is already running. Works with writing
---- mode off too
+--- Open the live output of a document: in the browser, or in the PDF viewer if it is a LaTeX one. If it is already
+--- running, it is opened again. Works with writing mode off too
 ---@param opts? { buf?: integer, to?: string } Current buffer by default. `to` is the output format, such as "pdf"
 ---@return boolean ok
 ---@return string? message Why it couldn't be done. What fails later, such as a render, is told in a notification
