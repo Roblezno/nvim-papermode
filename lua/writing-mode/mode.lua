@@ -5,6 +5,7 @@
 local autoformat = require("writing-mode.autoformat")
 local completion = require("writing-mode.completion")
 local ignore = require("writing-mode.ignore")
+local keymaps = require("writing-mode.keymaps")
 local spelling = require("writing-mode.spelling")
 
 local M = {}
@@ -107,6 +108,7 @@ function M.enable(buf)
   end
   autoformat.attach(buf)
   completion.attach(buf)
+  keymaps.attach(buf)
 end
 
 ---@param buf? integer Current buffer by default
@@ -125,6 +127,7 @@ function M.disable(buf)
   spelling.detach(buf)
   autoformat.detach(buf)
   completion.detach(buf)
+  keymaps.detach(buf)
 end
 
 ---@param buf? integer Current buffer by default

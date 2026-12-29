@@ -9,7 +9,8 @@ local M = {}
 ---@class writing-mode.Subcommand
 ---@field run fun(args: writing-mode.SubcommandArgs)
 ---@field range? boolean Whether it can work on a range of lines
----@field value? string What has to be written after its name, such as "a language"
+---@field value? string What is written after its name, such as "a language"
+---@field optional? boolean Whether the value can be left out
 ---@field complete? fun(): string[] What the value can be
 
 ---@class writing-mode.SubcommandArgs
@@ -24,6 +25,22 @@ end
 
 ---@type table<string, writing-mode.Subcommand>
 local subcommands = {
+  add = {
+    value = "a list, personal or project",
+    complete = function()
+      return { "personal", "project" }
+    end,
+    run = function(args)
+      if args.value ~= "personal" and args.value ~= "project" then
+        report(("unknown list %q"):format(args.value))
+        return
+      end
+      local ok, message = require("writing-mode.wordlists").add(vim.api.nvim_get_current_buf(), args.value)
+      if not ok then
+        report(message)
+      end
+    end,
+  },
   on = {
     run = function()
       mode.enable()
@@ -62,9 +79,16 @@ local subcommands = {
   },
   lang = {
     value = "a language",
+    optional = true,
     complete = spelling.installed,
     run = function(args)
-      local ok, message = spelling.set_lang(vim.api.nvim_get_current_buf(), args.value)
+      local buf = vim.api.nvim_get_current_buf()
+      local ok, message
+      if args.value then
+        ok, message = spelling.set_lang(buf, args.value)
+      else
+        ok, message = spelling.choose_lang(buf)
+      end
       if not ok then
         report(message)
       end
@@ -110,8 +134,8 @@ local function run(args)
     mode.toggle()
     return
   end
-  if subcommand.value and #args.fargs ~= 2 then
-    report(("%s needs %s"):format(name, subcommand.value))
+  if subcommand.value and (#args.fargs > 2 or not (value or subcommand.optional)) then
+    report(("%s takes %s"):format(name, subcommand.value))
     return
   elseif not subcommand.value and value then
     report(("%s doesn't take a value"):format(name))

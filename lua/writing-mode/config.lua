@@ -3,6 +3,16 @@
 
 local M = {}
 
+-- Key of each action. The ones left out have none
+---@class writing-mode.Keymaps
+---@field toggle? string Turn the mode on or off. The only one that also works with the mode off
+---@field format? string Wrap the document, or the selection
+---@field lang? string Choose the document language
+---@field fix? string Fix the last typo
+---@field correct? string Open the correction menu
+---@field add_personal? string Add the word under the cursor to the personal list
+---@field add_project? string Add the word under the cursor to the project list
+
 ---@class writing-mode.Config
 ---@field width integer Maximum width of the lines of prose, in columns
 ---@field auto_format boolean Wrap prose while typing, and the edited paragraphs on save
@@ -10,6 +20,7 @@ local M = {}
 ---@field completion boolean Keep completion and auto-pairs quiet in prose
 ---@field ignore string[] Extra Lua patterns for text that is not checked for typos
 ---@field project_spell_dir string|false Folder with the project's word lists; false turns them off
+---@field keymaps writing-mode.Keymaps Keys to set while the mode is on
 
 -- Same fields, all optional: what the user passes to setup()
 ---@class writing-mode.Opts
@@ -19,6 +30,7 @@ local M = {}
 ---@field completion? boolean
 ---@field ignore? string[]
 ---@field project_spell_dir? string|false
+---@field keymaps? writing-mode.Keymaps
 
 ---@type writing-mode.Config
 M.defaults = {
@@ -28,7 +40,10 @@ M.defaults = {
   completion = true,
   ignore = {},
   project_spell_dir = ".spell",
+  keymaps = {},
 }
+
+local actions = { "toggle", "format", "lang", "fix", "correct", "add_personal", "add_project" }
 
 -- Current options, read by the other modules. Defaults until setup() is called
 ---@type writing-mode.Config
@@ -61,6 +76,26 @@ local function is_pattern_list(v)
   return true
 end
 
+---@param keymaps writing-mode.Keymaps
+local function validate_keymaps(keymaps)
+  vim.validate("keymaps", keymaps, "table")
+  local used = {} ---@type table<string, string>
+  for action, key in pairs(keymaps) do
+    if not vim.tbl_contains(actions, action) then
+      error(("keymaps: unknown action %q. They are %s"):format(action, table.concat(actions, ", ")), 0)
+    end
+    vim.validate("keymaps." .. action, key, function(v)
+      return type(v) == "string" and v ~= ""
+    end, 'a key such as "<leader>w"')
+    -- The same key can be written in several ways, such as <C-a> and <c-a>
+    local code = vim.keycode(key)
+    if used[code] then
+      error(("keymaps: %s and %s have the same key, %s"):format(used[code], action, key), 0)
+    end
+    used[code] = action
+  end
+end
+
 ---@param cfg writing-mode.Config
 local function validate(cfg)
   vim.validate("width", cfg.width, is_width, "a positive whole number")
@@ -69,6 +104,7 @@ local function validate(cfg)
   vim.validate("completion", cfg.completion, "boolean")
   vim.validate("ignore", cfg.ignore, is_pattern_list, "a list of valid Lua patterns")
   vim.validate("project_spell_dir", cfg.project_spell_dir, is_name_or_false, "a folder name or false")
+  validate_keymaps(cfg.keymaps)
 end
 
 --- Merge user options over the defaults, validate them and store them in M.options

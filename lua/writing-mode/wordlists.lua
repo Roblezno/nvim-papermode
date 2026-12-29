@@ -172,22 +172,32 @@ end
 --- Accept a word from now on, as zg does
 ---@param buf integer
 ---@param name writing-mode.ListName
----@param word string
+---@param word? string The one under the cursor by default, for which the buffer has to be the current one
 ---@return boolean ok
 ---@return string? message Why it couldn't be done
 function M.add(buf, name, word)
-  if not M.has(buf, name) then
-    return false, ("there is no %s list"):format(name)
+  if not attached[buf] then
+    return false, "turn writing mode on before adding words"
+  elseif not M.has(buf, name) then
+    local folder = name == "project" and config.options.project_spell_dir
+    local hint = folder and (". Create a folder named %s in the project and save the document"):format(folder) or ""
+    return false, ("there is no %s list%s"):format(name, hint)
+  elseif not word and vim.fn.expand("<cword>") == "" then
+    return false, "there is no word under the cursor"
   end
   local position = attached[buf].positions[name]
   local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
     -- The number before the command, as in 2zg, is the position of the list
-    vim.api.nvim_cmd({ cmd = "spellgood", range = { position }, args = { word } }, {})
+    if word then
+      vim.api.nvim_cmd({ cmd = "spellgood", range = { position }, args = { word } }, {})
+    else
+      vim.cmd.normal({ position .. "zg", bang = true })
+    end
   end)
   if not ok then
     -- Only Neovim's message, without the trace of the Lua code
     local reason = tostring(err):match("E%d+:[^\n]*") or err
-    return false, ("%q could not be added to the %s list: %s"):format(word, name, reason)
+    return false, ("%q could not be added to the %s list: %s"):format(word or vim.fn.expand("<cword>"), name, reason)
   end
   return true
 end

@@ -10,6 +10,7 @@ function M.setup(opts)
   require("writing-mode.config").setup(opts)
   require("writing-mode.mode").setup()
   require("writing-mode.command").setup()
+  require("writing-mode.keymaps").setup()
 end
 
 --- Turn writing mode on, in every window that shows the buffer
