@@ -1,20 +1,19 @@
 -- The live output of a document: Quarto makes the real HTML or PDF and serves it to the browser, and makes it again each
 -- time the document is saved. It doesn't need writing mode
--- HELP: :help vim.system(), :help vim.ui.open()
+-- HELP: :help vim.system(), :help vim.ui.open(), :help vim.ui.select()
 
 local config = require("papermode.config")
 local markdown = require("papermode.markdown")
+local quarto = require("papermode.quarto")
 
 local M = {}
-
-M.program = "quarto"
 
 local is_windows = vim.fn.has("win32") == 1
 
 ---@class papermode.Preview
 ---@field file string
----@field to string The output format
----@field process? vim.SystemObj
+---@field to? string The output format; nil while Quarto is asked which ones the document declares
+---@field process? vim.SystemObj nil until then too
 ---@field output string[] What Quarto has printed, in pieces
 ---@field address? string Where the browser finds it; nil until the first render ends
 ---@field saved_early? boolean The document has been saved during the first render
@@ -22,6 +21,16 @@ local is_windows = vim.fn.has("win32") == 1
 
 ---@type table<integer, papermode.Preview>
 local previews = {}
+
+-- Output formats that the user has chosen, by file. They last until Neovim closes
+---@type table<string, string>
+local chosen = {}
+
+-- Always in the menu, after the ones that the document declares
+local common_formats = { "html", "pdf", "typst" }
+
+-- A menu is waiting for Quarto, so asking for it again doesn't open two
+local menu_pending = false
 
 ---@param message string
 ---@param level integer
@@ -105,7 +114,11 @@ local function on_exit(buf, preview)
     notify(("Quarto has stopped the live output of %s"):format(name(preview)), vim.log.levels.WARN)
   else
     local reason = find_error(read_output(preview)) or "it doesn't say why"
-    notify(("Quarto can't render %s: %s"):format(name(preview), reason), vim.log.levels.ERROR)
+    if reason:find("^Unknown format") then
+      -- Probably mistyped, so the next time it isn't tried again
+      chosen[preview.file] = nil
+    end
+    notify(("Quarto can't render %s as %s: %s"):format(name(preview), preview.to, reason), vim.log.levels.ERROR)
   end
 end
 
@@ -136,7 +149,7 @@ local function create_autocommands()
     desc = "Note the changes that the first render can miss",
     callback = function(args)
       local preview = previews[args.buf]
-      if preview and not preview.address then
+      if preview and preview.process and not preview.address then
         preview.saved_early = true
       end
     end,
@@ -152,14 +165,10 @@ local function create_autocommands()
   })
 end
 
+--- Run Quarto for a document whose output format is already known
 ---@param buf integer
----@param file string
----@param to string
----@return boolean ok
----@return string? message
-local function start(buf, file, to)
-  local preview = { file = file, to = to, output = {} } ---@type papermode.Preview
-
+---@param preview papermode.Preview
+local function run(buf, preview)
   ---@param data? string
   local function on_output(_, data)
     if not data then
@@ -176,7 +185,7 @@ local function start(buf, file, to)
     end
   end
 
-  local command = { M.program, "preview", file, "--to", to, "--no-browser" }
+  local command = { quarto.program, "preview", preview.file, "--to", preview.to, "--no-browser" }
   local ok, process = pcall(vim.system, command, {
     -- In its own group of processes, to be able to stop all of them
     detach = not is_windows,
@@ -187,35 +196,50 @@ local function start(buf, file, to)
       on_exit(buf, preview)
     end)
   end)
-  if not ok then
-    return false, ("can't start Quarto: %s"):format(process)
+  if ok then
+    preview.process = process
+  else
+    previews[buf] = nil
+    notify(("can't start Quarto: %s"):format(process), vim.log.levels.ERROR)
   end
-  preview.process = process
-  previews[buf] = preview
-  create_autocommands()
-  return true
+end
+
+--- Why a buffer can't have a live output, or nil when it can
+---@param buf integer
+---@return string?
+local function find_obstacle(buf)
+  if not vim.api.nvim_buf_is_loaded(buf) then
+    return "the document is not open any more"
+  elseif not markdown.is_markdown(buf) then
+    return "the live output is only for Quarto and Markdown documents"
+  elseif vim.bo[buf].buftype ~= "" or not vim.uv.fs_stat(vim.api.nvim_buf_get_name(buf)) then
+    return "the document has no file yet, save it first"
+  elseif vim.fn.executable(quarto.program) == 0 then
+    return "the live output needs Quarto, which is not installed or not in the PATH"
+  end
 end
 
 --- Open the live output of a document in the browser, or its address again if it is already running
 ---@param buf integer
----@param to? string Output format. By default, the one that is running or the one in the options
+---@param to? string Output format, remembered for this document. By default, the one that is running, the one chosen
+--- before, the first one that the document declares, or the one in the options
 ---@return boolean ok
 ---@return string? message Why it couldn't be done
 function M.start(buf, to)
-  local file = vim.api.nvim_buf_get_name(buf)
-  if not markdown.is_markdown(buf) then
-    return false, "the live output is only for Quarto and Markdown documents"
-  elseif vim.bo[buf].buftype ~= "" or not vim.uv.fs_stat(file) then
-    return false, "the document has no file yet, save it first"
+  local obstacle = find_obstacle(buf)
+  if obstacle then
+    return false, obstacle
   elseif to and not to:find("^%w[%w_+-]*$") then
     return false, ("%q is not an output format"):format(to)
-  elseif vim.fn.executable(M.program) == 0 then
-    return false, "the live output needs Quarto, which is not installed or not in the PATH"
   end
 
+  local file = vim.api.nvim_buf_get_name(buf)
   local running = previews[buf]
   if vim.bo[buf].modified then
     notify("the document has unsaved changes, the live output shows the last saved version", vim.log.levels.WARN)
+  end
+  if to then
+    chosen[file] = to
   end
   if running and (not to or to == running.to) then
     if running.address then
@@ -225,8 +249,66 @@ function M.start(buf, to)
     end
     return true
   end
+
   M.stop(buf)
-  return start(buf, file, to or config.options.default_output)
+  local preview = { file = file, to = chosen[file], output = {} } ---@type papermode.Preview
+  previews[buf] = preview
+  create_autocommands()
+  if preview.to then
+    run(buf, preview)
+    return true
+  end
+  quarto.declared_formats(file, function(declared)
+    -- It can be stopped while Quarto answers
+    if not preview.stopped then
+      preview.to = declared[1] or config.options.default_output
+      run(buf, preview)
+    end
+  end)
+  return true
+end
+
+--- Choose the output format in a menu, and open the live output in it
+---@param buf integer
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.choose_output(buf)
+  local obstacle = find_obstacle(buf)
+  if obstacle then
+    return false, obstacle
+  elseif menu_pending then
+    return true
+  end
+  menu_pending = true
+  local file = vim.api.nvim_buf_get_name(buf)
+  quarto.declared_formats(file, function(declared)
+    menu_pending = false
+    if not vim.api.nvim_buf_is_loaded(buf) or vim.api.nvim_buf_get_name(buf) ~= file then
+      return
+    end
+    local formats = vim.list_slice(declared)
+    for _, format in ipairs(common_formats) do
+      if not vim.list_contains(formats, format) then
+        table.insert(formats, format)
+      end
+    end
+    local running = previews[buf]
+    local current = running and running.to or chosen[file] or declared[1] or config.options.default_output
+    vim.ui.select(formats, {
+      prompt = ("Output format (now %s):"):format(current),
+      kind = "papermode.output",
+    }, function(to)
+      if not to then
+        return
+      end
+      -- The document can be closed while the menu is open
+      local ok, message = M.start(buf, to)
+      if not ok then
+        notify(message or "", vim.log.levels.ERROR)
+      end
+    end)
+  end)
+  return true
 end
 
 --- Stop the live output of a document

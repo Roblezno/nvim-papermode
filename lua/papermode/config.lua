@@ -30,7 +30,7 @@ local M = {}
 ---@field grammar papermode.Grammar|false Check the grammar with LTeX+; false turns it off
 ---@field ignore string[] Extra Lua patterns for text that is not checked
 ---@field project_spell_dir string|false Folder with the project's word lists and dismissed problems; false turns it off
----@field default_output string Output format of the live output, such as "html", "pdf" or "typst"
+---@field default_output string Output format of documents that don't declare one, such as "html", "pdf" or "typst"
 ---@field keymaps papermode.Keymaps Keys to set while the mode is on
 
 -- Same fields, all optional: what the user passes to setup()

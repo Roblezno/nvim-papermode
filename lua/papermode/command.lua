@@ -95,10 +95,10 @@ local subcommands = {
     end,
   },
   preview = {
-    value = "an output format, or stop",
+    value = "an output format, menu or stop",
     optional = true,
     complete = function()
-      return { "html", "pdf", "typst", "stop" }
+      return { "html", "pdf", "typst", "menu", "stop" }
     end,
     run = function(args)
       local preview = require("papermode.preview")
@@ -106,6 +106,8 @@ local subcommands = {
       local ok, message
       if args.value == "stop" then
         ok, message = preview.stop(buf)
+      elseif args.value == "menu" then
+        ok, message = preview.choose_output(buf)
       else
         ok, message = preview.start(buf, args.value)
       end
