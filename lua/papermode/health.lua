@@ -1,0 +1,160 @@
+-- Report for :checkhealth papermode. Found automatically: lua/<plugin>/health.lua with a check()
+-- HELP: :help health-dev, :help vim.health
+
+local completion = require("papermode.completion")
+local config = require("papermode.config")
+local format = require("papermode.format")
+local mode = require("papermode.mode")
+local spelling = require("papermode.spelling")
+local wordlists = require("papermode.wordlists")
+
+local M = {}
+
+local dictionary_advice = {
+  "Neovim offers to download it when a document in that language is checked for the first time",
+  "See :help spell-load",
+}
+
+---@return boolean ok Whether the rest of the report makes sense
+local function check_setup()
+  vim.health.start("papermode: setup")
+  if vim.fn.has("nvim-0.12") == 0 then
+    vim.health.error("Neovim 0.12+ is required")
+    return false
+  end
+  local v = vim.version()
+  vim.health.ok(("Neovim %d.%d.%d"):format(v.major, v.minor, v.patch))
+
+  local ok, autocmds = pcall(vim.api.nvim_get_autocmds, { group = "papermode.mode" })
+  if not ok or #autocmds == 0 then
+    vim.health.warn("setup() not called", { 'Call require("papermode").setup() in your config' })
+    return false
+  end
+  vim.health.ok("setup() called")
+  return true
+end
+
+local function check_markdown()
+  vim.health.start("papermode: markdown")
+  local ok, err = vim.treesitter.language.add("markdown")
+  if ok then
+    vim.health.ok("The markdown parser is installed")
+  else
+    vim.health.error(
+      "The markdown parser can't be used: prose is not wrapped, and code is checked for typos. " .. (err or ""),
+      { "Neovim includes this parser, so its installation may be incomplete. See :help treesitter-parsers" }
+    )
+  end
+end
+
+local function check_spelling()
+  vim.health.start("papermode: spelling")
+  local installed = spelling.installed()
+  if #installed > 0 then
+    vim.health.ok("Dictionaries installed: " .. table.concat(installed, ", "))
+  else
+    vim.health.warn("There are no dictionaries installed, so typos are not marked", dictionary_advice)
+  end
+
+  local lang = config.options.default_lang
+  if not lang then
+    vim.health.info("default_lang = false: documents that don't declare a language use 'spelllang'")
+  elseif #spelling.without_dictionary(lang) > 0 then
+    vim.health.warn(("default_lang is %q, and its dictionary is not installed"):format(lang), dictionary_advice)
+  else
+    vim.health.ok(("default_lang is %q"):format(lang))
+  end
+end
+
+---@param buf integer
+local function check_document(buf)
+  local path = vim.api.nvim_buf_get_name(buf)
+  local name = path ~= "" and vim.fn.fnamemodify(path, ":~:.") or "[No Name]"
+
+  -- vim.bo[buf] would give the language of the current window, which is the one of this report
+  local lang = vim.api.nvim_buf_call(buf, function()
+    return vim.bo.spelllang
+  end)
+  local missing = spelling.without_dictionary(lang)
+  if #missing > 0 then
+    local message = "%s: typos are not marked in %s, its dictionary is not installed"
+    vim.health.warn(message:format(name, table.concat(missing, ", ")), dictionary_advice)
+  else
+    vim.health.ok(("%s: checked in %s"):format(name, lang))
+  end
+
+  local lists = vim.tbl_filter(function(list)
+    return wordlists.has(buf, list)
+  end, { "personal", "project" })
+  vim.health.info(("%s: word lists: %s"):format(name, #lists > 0 and table.concat(lists, ", ") or "none"))
+  if not format.is_supported(buf) then
+    vim.health.info(("%s: not wrapped, only markdown documents are"):format(name))
+  end
+end
+
+local function check_documents()
+  vim.health.start("papermode: documents in writing mode")
+  local buffers = vim.tbl_filter(function(buf)
+    return vim.api.nvim_buf_is_loaded(buf) and mode.is_active(buf)
+  end, vim.api.nvim_list_bufs())
+  if #buffers == 0 then
+    vim.health.info("None. Turn it on with :Papermode")
+  end
+  for _, buf in ipairs(buffers) do
+    check_document(buf)
+  end
+end
+
+local function check_blink()
+  -- Not with require(), which would load a plugin that the user loads later. It holds the options merged by its setup();
+  -- read here only, never changed
+  local blink_config = package.loaded["blink.cmp.config"]
+  if not blink_config then
+    vim.health.info("blink.cmp is not installed or not loaded yet, blink_opts() unused")
+    return
+  end
+  -- tbl_get: nil instead of an error if a blink.cmp release moves this option
+  local auto_show = vim.tbl_get(blink_config, "completion", "menu", "auto_show")
+  if auto_show == completion.auto_show then
+    vim.health.ok("blink_opts() merged into blink.cmp: its menu doesn't open by itself in prose")
+  elseif auto_show == false then
+    vim.health.ok("The menu of blink.cmp never opens by itself")
+  elseif type(auto_show) == "function" then
+    vim.health.info(
+      "blink.cmp has another auto_show function. For a quiet menu in prose, it has to use "
+        .. 'require("papermode").is_quiet()'
+    )
+  else
+    vim.health.warn("The menu of blink.cmp opens by itself in prose", {
+      'Merge require("papermode").blink_opts() into require("blink.cmp").setup()',
+      "Or set completion = false in papermode's setup() if you want it that way",
+    })
+  end
+end
+
+local function check_completion()
+  vim.health.start("papermode: completion")
+  if not config.options.completion then
+    vim.health.info("completion = false: completion and auto-pairs work in prose as anywhere else")
+    return
+  end
+  check_blink()
+  -- Its setup() creates this global
+  if rawget(_G, "MiniPairs") then
+    vim.health.ok("mini.pairs is paused while writing prose")
+  else
+    vim.health.info("mini.pairs is not installed or not loaded yet, there is nothing to pause")
+  end
+end
+
+function M.check()
+  if not check_setup() then
+    return
+  end
+  check_markdown()
+  check_spelling()
+  check_documents()
+  check_completion()
+end
+
+return M

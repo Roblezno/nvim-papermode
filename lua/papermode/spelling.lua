@@ -68,13 +68,14 @@ local function languages_of(spelllang)
   return languages
 end
 
----@param spelllang string
----@return string[] missing Languages without a dictionary
-local function without_dictionary(spelllang)
+--- The languages that have no dictionary installed
+---@param lang string One code, or several separated by commas
+---@return string[]
+function M.without_dictionary(lang)
   return vim.tbl_filter(function(language)
     return #vim.api.nvim_get_runtime_file("spell/" .. language .. ".utf-8.spl", false) == 0
       and #vim.api.nvim_get_runtime_file("spell/" .. language .. ".ascii.spl", false) == 0
-  end, languages_of(spelllang))
+  end, languages_of(to_spelllang(lang)))
 end
 
 -- Without a dictionary nothing is marked, which looks the same as a document without typos
@@ -87,7 +88,7 @@ local function warn_if_missing(buf, spelllang)
     if not (state and state.applied == spelllang) then
       return
     end
-    local missing = without_dictionary(spelllang)
+    local missing = M.without_dictionary(spelllang)
     if #missing > 0 then
       local message = "Papermode: typos are not marked in %s, its dictionary is not installed. See :help spell-load"
       vim.notify(message:format(table.concat(missing, ", ")), vim.log.levels.WARN)

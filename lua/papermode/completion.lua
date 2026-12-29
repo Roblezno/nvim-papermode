@@ -28,15 +28,19 @@ function M.is_quiet()
   return markdown.is_prose(buf, vim.api.nvim_win_get_cursor(0)[1] - 1)
 end
 
+--- Whether the menu of blink.cmp can open by itself. Always the same function, so health.lua can tell if blink.cmp has it
+---@return boolean
+function M.auto_show()
+  return not M.is_quiet()
+end
+
 --- Options for blink.cmp. A menu opened by hand doesn't use them, so it also works in prose
 ---@return table
 function M.blink_opts()
   return {
     completion = {
       menu = {
-        auto_show = function()
-          return not M.is_quiet()
-        end,
+        auto_show = M.auto_show,
       },
     },
   }
