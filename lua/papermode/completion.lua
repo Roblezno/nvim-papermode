@@ -2,6 +2,7 @@
 -- a quote or bracket is often typed alone. In code cells and the YAML header they work as usual
 -- HELP: :help blink-cmp, :help mini.pairs
 
+local autocmd = require("papermode.autocmd")
 local config = require("papermode.config")
 local markdown = require("papermode.markdown")
 
@@ -78,24 +79,14 @@ function M.attach(buf)
   attached[buf] = { paused = false }
 
   local group = create_group(buf)
-  vim.api.nvim_create_autocmd({ "InsertEnter", "CursorMovedI" }, {
-    group = group,
-    buffer = buf,
-    desc = "Pause mini.pairs in prose",
-    callback = function()
-      pause_pairs(buf, M.is_quiet())
-    end,
-  })
+  autocmd.create(group, { "InsertEnter", "CursorMovedI" }, buf, "Pause mini.pairs in prose", function()
+    pause_pairs(buf, M.is_quiet())
+  end)
   -- Only paused while inserting, so the user finds their own value the rest of the time. BufLeave is for the plugins that
   -- open another buffer without leaving insert mode
-  vim.api.nvim_create_autocmd({ "InsertLeave", "BufLeave" }, {
-    group = group,
-    buffer = buf,
-    desc = "Resume mini.pairs",
-    callback = function()
-      pause_pairs(buf, false)
-    end,
-  })
+  autocmd.create(group, { "InsertLeave", "BufLeave" }, buf, "Resume mini.pairs", function()
+    pause_pairs(buf, false)
+  end)
   -- The mode can be turned on from an insert mode mapping, after InsertEnter
   if buf == vim.api.nvim_get_current_buf() and vim.api.nvim_get_mode().mode:find("^[iR]") then
     pause_pairs(buf, M.is_quiet())

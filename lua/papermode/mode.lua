@@ -26,6 +26,7 @@ local window_options = {
 ---@field original? table<string, any> Window options from before the mode; nil until a window shows the buffer
 ---@field windows table<integer, table<string, any>> The same, of each window that showed the buffer when the mode started
 ---@field restored table<integer, true> Windows that already have the original options back
+---@field unloaded? boolean Its text has been unloaded, by :edit or because the buffer is being deleted
 
 ---@type table<integer, papermode.State>
 local states = {}
@@ -163,6 +164,7 @@ local function on_shown(buf)
   if not state then
     return
   end
+  state.unloaded = nil
   local win = vim.api.nvim_get_current_win()
   if state.active then
     apply(state, win)
@@ -174,6 +176,15 @@ local function on_shown(buf)
     end
     state.restored[win] = true
   end
+end
+
+-- The first :write of a buffer without a name also triggers BufDelete and BufWipeout, but the buffer goes on with its new
+-- name. Only a real delete unloads it first
+---@param buf integer
+---@return boolean
+local function is_deleted(buf)
+  local state = states[buf]
+  return state ~= nil and (state.unloaded or not vim.api.nvim_buf_is_loaded(buf))
 end
 
 --- Follow the buffers in writing mode as they are shown in windows and deleted
@@ -192,21 +203,34 @@ function M.setup()
       on_shown(args.buf)
     end,
   })
+  vim.api.nvim_create_autocmd("BufUnload", {
+    group = group,
+    desc = "Note which buffers are unloaded, to recognize the deleted ones",
+    callback = function(args)
+      if states[args.buf] then
+        states[args.buf].unloaded = true
+      end
+    end,
+  })
   -- :bdelete keeps the buffer number, so without this the mode would still be on after reopening the file
   vim.api.nvim_create_autocmd("BufDelete", {
     group = group,
     desc = "End writing mode in deleted buffers",
     callback = function(args)
-      M.disable(args.buf)
+      if is_deleted(args.buf) then
+        M.disable(args.buf)
+      end
     end,
   })
   vim.api.nvim_create_autocmd("BufWipeout", {
     group = group,
     desc = "Forget wiped out buffers",
     callback = function(args)
-      -- An unlisted buffer gets here without BufDelete
-      M.disable(args.buf)
-      states[args.buf] = nil
+      if is_deleted(args.buf) then
+        -- An unlisted buffer gets here without BufDelete
+        M.disable(args.buf)
+        states[args.buf] = nil
+      end
     end,
   })
 end

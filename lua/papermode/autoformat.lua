@@ -2,6 +2,7 @@
 -- the paragraphs that were edited
 -- HELP: :help TextChangedI, :help BufWritePre, :help fo-table
 
+local autocmd = require("papermode.autocmd")
 local config = require("papermode.config")
 local format = require("papermode.format")
 
@@ -89,42 +90,28 @@ function M.attach(buf)
   set_options(buf)
 
   local group = create_group(buf)
-  vim.api.nvim_create_autocmd("TextChangedI", {
-    group = group,
-    buffer = buf,
-    desc = "Start a new line when the prose passes the width",
-    callback = function()
-      on_typed(buf)
-    end,
-  })
-  vim.api.nvim_create_autocmd("BufWritePre", {
-    group = group,
-    buffer = buf,
-    desc = "Wrap the edited paragraphs",
-    callback = function()
-      local ranges = edited_ranges(buf)
-      if #ranges > 0 then
-        format.format_ranges(buf, ranges)
-      end
-    end,
-  })
+  autocmd.create(group, "TextChangedI", buf, "Start a new line when the prose passes the width", function()
+    on_typed(buf)
+  end)
+  autocmd.create(group, "BufWritePre", buf, "Wrap the edited paragraphs", function()
+    local ranges = edited_ranges(buf)
+    if #ranges > 0 then
+      format.format_ranges(buf, ranges)
+    end
+  end)
   -- What comes from the file was not edited here, such as a co-author's changes after a pull
-  vim.api.nvim_create_autocmd({ "BufWritePost", "BufReadPost", "FileChangedShellPost" }, {
-    group = group,
-    buffer = buf,
-    desc = "Remember the text of the file",
-    callback = function()
+  autocmd.create(
+    group,
+    { "BufWritePost", "BufReadPost", "FileChangedShellPost" },
+    buf,
+    "Remember the text of the file",
+    function()
       attached[buf].baseline = read_text(buf)
-    end,
-  })
-  vim.api.nvim_create_autocmd("FileType", {
-    group = group,
-    buffer = buf,
-    desc = "Set again the options that the filetype plugin changed",
-    callback = function()
-      set_options(buf)
-    end,
-  })
+    end
+  )
+  autocmd.create(group, "FileType", buf, "Set again the options that the filetype plugin changed", function()
+    set_options(buf)
+  end)
 end
 
 --- Follow the options, which another setup() can have changed, in a buffer in writing mode
