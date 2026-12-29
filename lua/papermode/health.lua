@@ -4,6 +4,7 @@
 local completion = require("papermode.completion")
 local config = require("papermode.config")
 local format = require("papermode.format")
+local grammar = require("papermode.grammar")
 local mode = require("papermode.mode")
 local spelling = require("papermode.spelling")
 local wordlists = require("papermode.wordlists")
@@ -66,6 +67,50 @@ local function check_spelling()
   end
 end
 
+local function check_grammar()
+  vim.health.start("papermode: grammar")
+  local options = config.options.grammar
+  if not options then
+    vim.health.info("grammar = false: only typos are marked")
+    return
+  end
+  local path = vim.fn.exepath(grammar.program)
+  if path == "" then
+    vim.health.error(
+      ("%s is not installed or not in the PATH, so the grammar is not checked"):format(grammar.program),
+      {
+        "Install LTeX+, for example with :MasonInstall ltex-ls-plus, which includes Java",
+        "Or set grammar = false in papermode's setup()",
+      }
+    )
+    return
+  end
+  vim.health.ok(("%s: %s"):format(grammar.program, vim.fn.fnamemodify(path, ":~")))
+  local moments = { save = "on opening and saving", edit = "on every change" }
+  vim.health.info(("Checked %s, with up to %d MB for the documents"):format(moments[options.check], options.memory))
+end
+
+---@param buf integer
+---@param name string
+local function check_document_grammar(buf, name)
+  local status, language = grammar.status(buf)
+  if status == "checked" then
+    vim.health.ok(("%s: grammar checked in %s"):format(name, language))
+  elseif status == "other_language" then
+    vim.health.info(
+      ("%s: grammar not checked now, LTeX+ is busy with %s. Save the document to check it"):format(name, language)
+    )
+  elseif status == "unknown_language" then
+    vim.health.warn(("%s: grammar not checked, LTeX+ doesn't know its language"):format(name))
+  elseif status == "no_file" then
+    vim.health.info(("%s: grammar not checked until the document is saved to a file"):format(name))
+  elseif status == "unsupported" then
+    vim.health.info(("%s: grammar not checked, LTeX+ doesn't know this kind of document"):format(name))
+  elseif vim.fn.executable(grammar.program) == 1 then
+    vim.health.warn(("%s: grammar not checked, LTeX+ is not running"):format(name), { "Save the document to start it" })
+  end
+end
+
 ---@param buf integer
 local function check_document(buf)
   local path = vim.api.nvim_buf_get_name(buf)
@@ -86,6 +131,9 @@ local function check_document(buf)
   vim.health.info(("%s: word lists: %s"):format(name, #lists > 0 and table.concat(lists, ", ") or "none"))
   if not format.is_supported(buf) then
     vim.health.info(("%s: not wrapped, only markdown documents are"):format(name))
+  end
+  if config.options.grammar then
+    check_document_grammar(buf, name)
   end
 end
 
@@ -150,6 +198,7 @@ function M.check()
   end
   check_markdown()
   check_spelling()
+  check_grammar()
   check_documents()
   check_completion()
 end

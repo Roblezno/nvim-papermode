@@ -1,57 +1,62 @@
 # nvim-papermode
 
-A writing mode for prose in Neovim: papers, reports and notes in Markdown or Quarto. You turn it on in the documents
-where you want it, and code buffers stay as they are.
+A writing mode for Neovim, made for papers, reports and notes in Markdown or Quarto. You turn it on in the documents
+where you want it, and your code buffers stay as they are.
 
 ## Features
 
-- Wraps prose with real line breaks while you type, and evens out the paragraphs you edited when you save. Code cells,
-  tables, formulas and lists keep their shape, and the paragraphs you didn't touch stay out of the diff
-- Checks the spelling in the language of the document, and skips what is not prose: code, formulas, citations, links...
-- Fixes the last typo without moving the cursor, or opens a menu with suggestions
-- Keeps accepted words in a personal list, and in a project list that you can share with your co-authors
-- Keeps the completion menu and auto-pairs quiet in prose. In code cells and the YAML header they work as usual
-- Gives your options and mappings back when you turn it off
+- Wraps your prose with real line breaks as you type, and tidies the paragraphs you edited when you save. Code cells,
+  tables, formulas and lists keep their shape, and paragraphs you didn't touch won't show up in the diff
+- Spell checks in the language of the document, skipping code, formulas, citations, links and anything else that isn't
+  prose
+- Fixes the last typo without moving your cursor, or shows you a menu of suggestions
+- Can also check grammar and style with [LTeX+](https://github.com/ltex-plus/ltex-ls-plus), which runs on your computer
+- Remembers the words you accept, in a personal list or in a project list you can share with your co-authors
+- Stops the completion menu and auto-pairs from getting in the way while you write prose. They still work as usual in
+  code cells and the YAML header
+- Puts your options and mappings back when you turn it off
 
 ## Requirements
 
-- Neovim 0.12+ (developed on 0.13, not tested on 0.12 yet)
-- A dictionary for each language you write in. Neovim includes the English one, and offers to download the others the
-  first time they are needed (`:help spell-load`)
+- Neovim 0.12 or newer. I develop it on 0.13 and haven't tested it on 0.12 yet
+- A dictionary for each language you write in. English comes with Neovim, which offers to download the others the first
+  time you need them (`:help spell-load`)
+- Optional: `ltex-ls-plus` in your `PATH`, if you want [grammar checking](#grammar)
 - Optional: [blink.cmp](https://github.com/saghen/blink.cmp) and
-  [mini.pairs](https://github.com/nvim-mini/mini.pairs)
+  [mini.pairs](https://github.com/nvim-mini/mini.pairs), which the plugin knows how to keep quiet
 
 ## Installation
 
-With `vim.pack` (built into Neovim 0.12+):
+With `vim.pack`, which is built into Neovim 0.12 and newer:
 
 ```lua
 vim.pack.add({ "https://github.com/Roblezno/nvim-papermode" })
 require("papermode").setup()
 ```
 
-With any other plugin manager, use the same repository URL and call `setup()`.
+If you use another plugin manager, give it the same URL and call `setup()`.
 
 ## Usage
 
-Open a document and run `:Papermode`. The mode never turns on by itself.
+Open a document and run `:Papermode`. It never turns on by itself.
 
 | Command | Action |
 |---------|--------|
-| `:Papermode` | Turn the mode on or off (also `:Papermode on` and `:Papermode off`) |
-| `:Papermode format` | Wrap the whole document, or the paragraphs of a selection. Works with the mode off too |
-| `:Papermode fix` | Replace the last typo before the cursor, in its paragraph, with the first suggestion |
-| `:Papermode correct` | Open a menu for the typo under the cursor, or the last one before it: suggestions and word lists |
-| `:Papermode lang [language]` | Check the document in another language until the mode ends. Without a language, opens a menu |
+| `:Papermode` | Turn the mode on or off. There are also `:Papermode on` and `:Papermode off` |
+| `:Papermode format` | Wrap the whole document, or the paragraphs you selected. This one works with the mode off too |
+| `:Papermode fix` | Replace the last typo before the cursor, in the same paragraph, with the first suggestion |
+| `:Papermode correct` | Open a menu for the typo under the cursor, or the last one before it, to correct it or add it to a word list |
+| `:Papermode lang [language]` | Check the document in another language until you turn the mode off. Leave the language out to pick it from a menu |
 | `:Papermode add personal` | Accept the word under the cursor in all your documents |
-| `:Papermode add project` | Accept the word under the cursor in this project. It needs a `.spell` folder, see [Word lists](#word-lists) |
+| `:Papermode add project` | Accept the word under the cursor in this project, which needs a `.spell` folder (see [Word lists](#word-lists)) |
 
-The same actions are available in Lua, from `require("papermode")`: `enable()`, `disable()`, `toggle()`, `format()`,
-`fix_last()` and `correct()`. For a statusline, `vim.b.papermode` is `true` while the mode is on.
+Most of these are also Lua functions in `require("papermode")`: `enable()`, `disable()`, `toggle()`, `format()`,
+`fix_last()` and `correct()`. If you want to show the mode in your statusline, `vim.b.papermode` is `true` while it's
+on.
 
 ## Configuration
 
-`setup()` accepts these options, shown with their defaults:
+These are all the options, with their defaults:
 
 ```lua
 require("papermode").setup({
@@ -59,15 +64,17 @@ require("papermode").setup({
   auto_format = true,           -- wrap while typing, and the edited paragraphs on save
   default_lang = false,         -- language of documents that don't declare one, such as "es"; false uses 'spelllang'
   completion = true,            -- keep completion and auto-pairs quiet in prose
+  grammar = false,              -- check the grammar with LTeX+: true, or a table, see Grammar below
   ignore = {},                  -- extra Lua patterns for text that is not checked, such as "%u[%u%d]+" for acronyms
-  project_spell_dir = ".spell", -- folder with the project's word lists; false turns them off
+  project_spell_dir = ".spell", -- folder with the project's word lists and dismissed problems; false turns it off
   keymaps = {},                 -- no keys by default, see below
 })
 ```
 
 ### Keymaps
 
-Give a key only to the actions you want:
+The plugin doesn't set any keys until you ask for them. Here is a full set, and you can leave out the ones you don't
+want:
 
 ```lua
 require("papermode").setup({
@@ -83,10 +90,11 @@ require("papermode").setup({
 })
 ```
 
-`toggle` works in every buffer. The other keys only exist while the mode is on.
+`toggle` works in every buffer, and the other keys only exist while the mode is on.
 
-Each action also has a `<Plug>` mapping: `<Plug>(papermode-toggle)`, `-format`, `-lang`, `-fix`, `-correct`,
-`-add-personal` and `-add-project`. The one for `fix` works in insert mode too, to correct a typo and keep typing:
+If you'd rather map them yourself, there are `<Plug>` mappings: `<Plug>(papermode-toggle)`, `-format`, `-lang`, `-fix`,
+`-correct`, `-add-personal` and `-add-project`. The `fix` one also works in insert mode, so you can correct a typo and
+keep typing:
 
 ```lua
 vim.keymap.set("i", "<M-x>", "<Plug>(papermode-fix)")
@@ -94,7 +102,7 @@ vim.keymap.set("i", "<M-x>", "<Plug>(papermode-fix)")
 
 ### blink.cmp
 
-Merge the plugin's options into blink.cmp's own setup. Options you set yourself are on the right and win:
+Merge the plugin's options into your blink.cmp setup. If both set the same option, yours wins:
 
 ```lua
 require("blink.cmp").setup(vim.tbl_deep_extend("force", require("papermode").blink_opts(), {
@@ -102,37 +110,86 @@ require("blink.cmp").setup(vim.tbl_deep_extend("force", require("papermode").bli
 }))
 ```
 
-The menu then only opens in prose when you ask for it. If you have your own `completion.menu.auto_show` function, or
-another completion plugin, use `require("papermode").is_quiet()` in it: it returns `true` when the menu should stay
-closed.
+With this, the menu only opens in prose when you ask for it. If you already have your own `completion.menu.auto_show`
+function, or use another completion plugin, call `require("papermode").is_quiet()` from it. It returns `true` when the
+menu should stay closed.
 
-mini.pairs needs no configuration.
+You don't need to configure anything for mini.pairs.
 
 ## Spelling
 
 ### Language
 
-The first one of these that is set:
+The plugin uses the first of these that is set:
 
-1. The language chosen with `:Papermode lang`
+1. The language you chose with `:Papermode lang`
 2. The `lang:` field of the document's YAML header, such as `lang: es` or `lang: en-GB`
 3. The `default_lang` option
 4. Neovim's `'spelllang'`
 
-A change in the YAML header takes effect when you save.
+If you change the YAML header, save the document to apply it.
 
 ### Word lists
 
-- **Personal list**: your `'spellfile'` or, if it is empty, the file Neovim uses by default. It is where `zg` adds words
-- **Project list**: create a folder named `.spell` in the project, and the accepted words go to a file for each
-  language, such as `.spell/es.utf-8.add`. The closest folder is used, next to the document or above it
+Your personal list is your `'spellfile'`, the same place where `zg` adds words. If you haven't set one, it's the file
+Neovim uses by default.
 
-To share the project list, commit the `.add` files. Neovim compiles each one into a `.spl` file next to it, which can go
-in `.gitignore`. After a pull, the lists are compiled again when you turn the mode on, save or come back to Neovim.
+For a project list, create a folder named `.spell` in the project. Accepted words go to one file per language, such as
+`.spell/es.utf-8.add`. The plugin looks for the folder next to the document and then in the folders above it, and uses
+the closest one.
+
+To share the project list, commit the `.add` files. Neovim compiles each one into a `.spl` file next to it, which you
+can add to `.gitignore`. After a pull, the lists are compiled again when you turn the mode on, save, or come back to
+Neovim.
+
+## Grammar
+
+Grammar checking is off by default because it needs an external program and around 1 GB of memory. To turn it on:
+
+1. Install `ltex-ls-plus`. The easy way is `:MasonInstall ltex-ls-plus`, if you use
+   [Mason](https://github.com/mason-org/mason.nvim), because it includes Java
+2. Set `grammar = true`, or pass a table with the values you want to change:
+
+```lua
+require("papermode").setup({
+  grammar = {
+    check = "save", -- on opening and saving; "edit" checks on every change too
+    memory = 1024,  -- most memory for the documents, in MB. The whole program takes some 400 MB more
+  },
+})
+```
+
+The plugin starts LTeX+ when you turn the mode on and stops it after the last document. If you also enable LTeX+ in your
+LSP configuration, you'll see every problem twice. The first check takes around 10 seconds, and later ones are much
+faster.
+
+Problems show up as normal Neovim diagnostics, and you fix them with code actions (`gra` by default). LTeX+ doesn't mark
+typos here, since the spell checker already does.
+
+### One language at a time
+
+Grammar is checked in the [language of the document](#language), or in the first one if you set several. LTeX+ never
+frees the memory of a language it has used, so the plugin restarts it when the language changes. If you have documents
+open in different languages, the last one you opened or saved gets checked. The others lose their marks until you save
+them.
+
+You can lower `memory` to 512 if you write in Spanish, English, French or Portuguese. German doesn't fit in that.
+
+### Dismissed problems
+
+If you don't agree with a problem, there are two code actions to get rid of it. "Disable rule" turns that rule off for
+the language, and "Hide false positive" hides the problem in that sentence until you rewrite it.
+
+The plugin remembers both. It saves them in the project's `.spell` folder if there is one (`.spell/es.grammar`, for
+example), or in `stdpath("data")/papermode/` if not. Each line in the file is a dismissed problem. To see one again,
+delete its line and save the document.
+
+Hiding a false positive saves the text of the sentence too, so check your `.grammar` files before you commit them to a
+public repository.
 
 ## What it changes
 
-Only in buffers with the mode on, and until you turn it off:
+The plugin only touches buffers with the mode on, and undoes these changes when you turn it off:
 
 | Target | Change |
 |--------|--------|
@@ -151,14 +208,19 @@ Only in buffers with the mode on, and until you turn it off:
 :checkhealth papermode
 ```
 
-It reports the dictionaries installed, the language and word lists of each document with the mode on, and whether
-blink.cmp has the plugin's options.
+This tells you which dictionaries you have, whether LTeX+ can be used and whether blink.cmp has the plugin's options.
+For each document with the mode on, it also shows the language, the word lists and what is happening with the grammar.
 
 ## Known limitations
 
-- Only Markdown documents are wrapped (`markdown`, `quarto`, `rmd` and `pandoc` filetypes). In others, such as LaTeX,
-  the mode checks the spelling, and Neovim's syntax decides what is prose
-- Lines only break at spaces, so languages written without them, such as Chinese or Japanese, are not wrapped
-- A document is checked in one language, or in several at once (`:Papermode lang es,en`), but not in a different one for
-  each paragraph
+- Only Markdown documents are wrapped (`markdown`, `quarto`, `rmd` and `pandoc` filetypes). In other documents, such as
+  LaTeX, you still get spell checking, and Neovim's syntax decides what counts as prose
+- Lines only break at spaces, so languages written without them, such as Chinese or Japanese, aren't wrapped
+- You can check a document in several languages at once (`:Papermode lang es,en`), but you can't set a different one for
+  each paragraph. Grammar is only checked in the first one
+- Grammar is only checked in documents saved to a file, in Markdown, LaTeX, Typst, reStructuredText, Org or AsciiDoc
 - Typing can feel slow in documents of 20,000 lines or more
+
+## License
+
+[MIT](LICENSE)

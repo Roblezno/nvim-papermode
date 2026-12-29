@@ -10,7 +10,9 @@ local M = {}
 ---@class papermode.SpellingState
 ---@field original string 'spelllang' from before the mode
 ---@field chosen? string Language set by hand, which wins over the document's until the mode ends
----@field applied? string Last language set here
+---@field applied? string Last 'spelllang' set here
+---@field code? string The language it comes from, as the user or the document wrote it
+---@field on_change? fun(buf: integer) Called after the language changes
 
 ---@type table<integer, papermode.SpellingState>
 local attached = {}
@@ -23,6 +25,16 @@ function M.lang(buf)
   return vim.api.nvim_buf_call(buf, function()
     return vim.bo.spelllang
   end)
+end
+
+--- The language of a document as it was written, such as pt-BR, whose region 'spelllang' doesn't keep. It is 'spelllang'
+--- if nobody has chosen one, or if the user has changed the option since then
+---@param buf integer
+---@return string
+function M.code(buf)
+  local state = attached[buf]
+  local spelllang = M.lang(buf)
+  return state and state.code and state.applied == spelllang and state.code or spelllang
 end
 
 --- The `lang:` of the YAML header
@@ -124,6 +136,13 @@ local function refresh(buf, force)
     warn_if_missing(buf, spelllang)
   end
   wordlists.update(buf, languages_of(spelllang), force)
+  local code = lang or nil -- default_lang can be false
+  if code ~= state.code then
+    state.code = code
+    if state.on_change then
+      state.on_change(buf)
+    end
+  end
   return true
 end
 
@@ -135,7 +154,8 @@ end
 
 --- Start checking a buffer in the language of its document
 ---@param buf integer
-function M.attach(buf)
+---@param on_change? fun(buf: integer) Called when the language changes later
+function M.attach(buf, on_change)
   if attached[buf] then
     return
   end
@@ -148,6 +168,7 @@ function M.attach(buf)
       vim.log.levels.ERROR
     )
   end
+  attached[buf].on_change = on_change
 
   local group = create_group(buf)
   -- Coming back to Neovim is when a pull can have changed the word lists

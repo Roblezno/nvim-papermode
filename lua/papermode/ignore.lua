@@ -364,6 +364,25 @@ function M.refresh(buf)
   end
 end
 
+--- Whether a piece of text is inside an ignored span
+---@param buf integer
+---@param range papermode.Range
+---@return boolean
+function M.contains(buf, range)
+  local position = { range.row, range.col }
+  local marks = vim.api.nvim_buf_get_extmarks(buf, namespace, position, position, { details = true, overlap = true })
+  for _, mark in ipairs(marks) do
+    local row, col, details = mark[2], mark[3], mark[4] or {}
+    local end_row, end_col = details.end_row or row, details.end_col or col
+    local starts = row < range.row or (row == range.row and col <= range.col)
+    local ends = end_row > range.end_row or (end_row == range.end_row and end_col >= range.end_col)
+    if starts and ends then
+      return true
+    end
+  end
+  return false
+end
+
 --- Let the spell checker see the whole buffer again
 ---@param buf integer
 function M.detach(buf)

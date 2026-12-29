@@ -13,13 +13,23 @@ local M = {}
 ---@field add_personal? string Add the word under the cursor to the personal list
 ---@field add_project? string Add the word under the cursor to the project list
 
+-- How the grammar is checked
+---@class papermode.Grammar
+---@field check "save"|"edit" When: on opening and saving, or also on every change
+---@field memory integer Most memory for the documents in LTeX+, in MB. The whole program takes some 400 MB more
+
+---@class papermode.GrammarOpts
+---@field check? "save"|"edit"
+---@field memory? integer
+
 ---@class papermode.Config
 ---@field width integer Maximum width of the lines of prose, in columns
 ---@field auto_format boolean Wrap prose while typing, and the edited paragraphs on save
 ---@field default_lang string|false Language of documents that don't declare one; false keeps 'spelllang'
 ---@field completion boolean Keep completion and auto-pairs quiet in prose
----@field ignore string[] Extra Lua patterns for text that is not checked for typos
----@field project_spell_dir string|false Folder with the project's word lists; false turns them off
+---@field grammar papermode.Grammar|false Check the grammar with LTeX+; false turns it off
+---@field ignore string[] Extra Lua patterns for text that is not checked
+---@field project_spell_dir string|false Folder with the project's word lists and dismissed problems; false turns it off
 ---@field keymaps papermode.Keymaps Keys to set while the mode is on
 
 -- Same fields, all optional: what the user passes to setup()
@@ -28,6 +38,7 @@ local M = {}
 ---@field auto_format? boolean
 ---@field default_lang? string|false
 ---@field completion? boolean
+---@field grammar? papermode.GrammarOpts|boolean
 ---@field ignore? string[]
 ---@field project_spell_dir? string|false
 ---@field keymaps? papermode.Keymaps
@@ -38,9 +49,17 @@ M.defaults = {
   auto_format = true,
   default_lang = false,
   completion = true,
+  grammar = false,
   ignore = {},
   project_spell_dir = ".spell",
   keymaps = {},
+}
+
+-- What grammar = true means, and the values that a table leaves out
+---@type papermode.Grammar
+local grammar_defaults = {
+  check = "save",
+  memory = 1024, -- 512 is enough for most languages, but German doesn't fit, and LTeX+ stops answering
 }
 
 local actions = { "toggle", "format", "lang", "fix", "correct", "add_personal", "add_project" }
@@ -51,7 +70,7 @@ M.options = vim.deepcopy(M.defaults)
 
 ---@param v any
 ---@return boolean
-local function is_width(v)
+local function is_positive_integer(v)
   return type(v) == "number" and v >= 1 and v % 1 == 0
 end
 
@@ -96,14 +115,31 @@ local function validate_keymaps(keymaps)
   end
 end
 
+---@param grammar papermode.Grammar|false
+local function validate_grammar(grammar)
+  if not grammar then
+    return
+  end
+  for name in pairs(grammar) do
+    if grammar_defaults[name] == nil then
+      error(("grammar: unknown option %q. They are check, memory"):format(name), 0)
+    end
+  end
+  vim.validate("grammar.check", grammar.check, function(v)
+    return v == "save" or v == "edit"
+  end, '"save" or "edit"')
+  vim.validate("grammar.memory", grammar.memory, is_positive_integer, "a positive whole number of MB")
+end
+
 ---@param cfg papermode.Config
 local function validate(cfg)
-  vim.validate("width", cfg.width, is_width, "a positive whole number")
+  vim.validate("width", cfg.width, is_positive_integer, "a positive whole number")
   vim.validate("auto_format", cfg.auto_format, "boolean")
   vim.validate("default_lang", cfg.default_lang, is_name_or_false, 'a language code such as "es", or false')
   vim.validate("completion", cfg.completion, "boolean")
   vim.validate("ignore", cfg.ignore, is_pattern_list, "a list of valid Lua patterns")
   vim.validate("project_spell_dir", cfg.project_spell_dir, is_name_or_false, "a folder name or false")
+  validate_grammar(cfg.grammar)
   validate_keymaps(cfg.keymaps)
 end
 
@@ -121,6 +157,10 @@ function M.setup(opts)
   end
   -- deepcopy so the merge never shares (and later mutates) the defaults' nested tables
   local cfg = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
+  vim.validate("grammar", cfg.grammar, { "boolean", "table" })
+  if cfg.grammar then
+    cfg.grammar = vim.tbl_extend("force", grammar_defaults, cfg.grammar == true and {} or cfg.grammar)
+  end
   validate(cfg)
   M.options = cfg
   return cfg
