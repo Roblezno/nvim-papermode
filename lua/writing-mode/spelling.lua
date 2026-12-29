@@ -1,6 +1,6 @@
 -- Checks the spelling in the language of the document while writing mode is on. mode.lua turns 'spell' on, because it
 -- belongs to the window; the language belongs to the buffer
--- HELP: :help spell, :help 'spelllang'
+-- HELP: :help spell, :help 'spelllang', :help vim.ui.select()
 
 local config = require("writing-mode.config")
 local wordlists = require("writing-mode.wordlists")
@@ -191,6 +191,30 @@ function M.installed()
   names = vim.tbl_keys(names)
   table.sort(names)
   return names
+end
+
+--- Choose the language in a menu of the installed ones
+---@param buf integer
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.choose_lang(buf)
+  if not attached[buf] then
+    return false, "turn writing mode on before choosing a language"
+  end
+  vim.ui.select(M.installed(), {
+    prompt = ("Document language (now %s):"):format(vim.bo[buf].spelllang),
+    kind = "writing-mode.language",
+  }, function(lang)
+    if not lang then
+      return
+    end
+    -- The mode can end while the menu is open
+    local ok, message = M.set_lang(buf, lang)
+    if not ok then
+      vim.notify("WritingMode: " .. message, vim.log.levels.ERROR)
+    end
+  end)
+  return true
 end
 
 --- Give a buffer its previous language and word lists back
