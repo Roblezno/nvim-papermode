@@ -3,6 +3,7 @@
 -- HELP: :help vim.lsp.start(), :help vim.diagnostic, :help gra
 
 local config = require("papermode.config")
+local dismissed = require("papermode.dismissed")
 local ignore = require("papermode.ignore")
 local markdown = require("papermode.markdown")
 local spelling = require("papermode.spelling")
@@ -161,10 +162,16 @@ local function settings(uri)
   local options = config.options.grammar
   local buf = uri and find_buffer(uri)
   local language = buf and language_or_warn(buf)
+  if not (buf and language and language == loaded) then
+    return { enabled = false }
+  end
+  local ignored = dismissed.get(buf, language)
   return {
-    enabled = language ~= nil and language == loaded,
+    enabled = true,
     language = language,
     checkFrequency = options and options.check or "manual",
+    disabledRules = { [language] = ignored.rules },
+    hiddenFalsePositives = { [language] = ignored.sentences },
     -- By default it writes the text of the document in Neovim's LSP log
     ["ltex-ls"] = { logLevel = "severe" },
   }
@@ -243,6 +250,36 @@ local function stop()
   client:stop(1000)
 end
 
+--- Save what the user has dismissed in the menu of code actions, and check again without it
+---@param field "ruleIds"|"falsePositives" Where LTeX+ puts it, by language
+---@param what string For the message
+---@return fun(command: lsp.Command, ctx: { bufnr: integer })
+local function dismiss(field, what)
+  return function(command, ctx)
+    local by_language = command.arguments[1][field] --[[@as table<string, string[]>]]
+    for language, entries in pairs(by_language) do
+      local path, err = dismissed.add(ctx.bufnr, language, entries)
+      if path then
+        vim.notify(("Papermode: %s, saved in %s"):format(what, vim.fn.fnamemodify(path, ":~:.")))
+      else
+        vim.notify("Papermode: " .. err, vim.log.levels.ERROR)
+      end
+    end
+    -- The other documents can share the file
+    for buf in pairs(attached) do
+      if is_connected(buf) then
+        M.recheck(buf)
+      end
+    end
+  end
+end
+
+-- The entries of the menu that LTeX+ leaves to the editor
+local commands = {
+  ["_ltex.disableRules"] = dismiss("ruleIds", "rule turned off"),
+  ["_ltex.hideFalsePositives"] = dismiss("falsePositives", "problem hidden in this sentence"),
+}
+
 --- Send a document to LTeX+, which is started if it is not running, or if it is running with another language. The
 --- documents in the previous language are not checked until they are saved
 ---@param buf integer
@@ -274,6 +311,7 @@ local function connect(buf)
       return language_id(b) or filetype
     end,
     handlers = handlers,
+    commands = commands,
     on_exit = function(code, _, exited)
       if code == out_of_memory then
         local message =

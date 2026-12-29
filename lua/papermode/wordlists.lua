@@ -52,7 +52,7 @@ end
 --- The folder of the project's lists: the closest one, in the folder of the document or in the ones above it
 ---@param buf integer
 ---@return string?
-local function project_folder(buf)
+function M.project_folder(buf)
   local name = config.options.project_spell_dir
   if not name then
     return nil
@@ -151,7 +151,7 @@ function M.update(buf, languages, force)
   end
   -- The user's own option can have several files, and words go to the first one
   local count = #split(lists[1] or "")
-  local folder = project_folder(buf)
+  local folder = M.project_folder(buf)
   state.positions = {
     personal = count > 0 and 1 or nil,
     project = folder and languages[1] and count + 1 or nil,
