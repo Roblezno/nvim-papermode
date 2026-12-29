@@ -11,8 +11,8 @@ where you want it, and your code buffers stay as they are.
   prose
 - Fixes the last typo without moving your cursor, or shows you a menu of suggestions
 - Can also check grammar and style with [LTeX+](https://github.com/ltex-plus/ltex-ls-plus), which runs on your computer
-- Opens the real HTML or PDF of your document in the browser, and updates it every time you save, with
-  [Quarto](https://quarto.org)
+- Shows the real HTML or PDF of your document next to Neovim, and updates it every time you save, with
+  [Quarto](https://quarto.org) or LaTeX
 - Remembers the words you accept, in a personal list or in a project list you can share with your co-authors
 - Stops the completion menu and auto-pairs from getting in the way while you write prose. They still work as usual in
   code cells and the YAML header
@@ -24,7 +24,10 @@ where you want it, and your code buffers stay as they are.
 - A dictionary for each language you write in. English comes with Neovim, which offers to download the others the first
   time you need them (`:help spell-load`)
 - Optional: `ltex-ls-plus` in your `PATH`, if you want [grammar checking](#grammar)
-- Optional: `quarto` in your `PATH`, if you want the [live output](#live-output). I use it with Quarto 1.10
+- Optional: `quarto` in your `PATH`, if you want the [live output](#live-output) of Quarto and Markdown documents. I use
+  it with Quarto 1.10
+- Optional: `latexmk` in your `PATH`, if you want the live output of LaTeX documents. It comes with TeX Live and
+  TinyTeX, and I use it with latexmk 4.90
 
 ### Plugins
 
@@ -60,9 +63,9 @@ Open a document and run `:Papermode`. It never turns on by itself.
 | `:Papermode lang [language]` | Check the document in another language until you turn the mode off. Leave the language out to pick it from a menu |
 | `:Papermode add personal` | Accept the word under the cursor in all your documents |
 | `:Papermode add project` | Accept the word under the cursor in this project, which needs a `.spell` folder (see [Word lists](#word-lists)) |
-| `:Papermode preview [output format]` | Open the [live output](#live-output) in the browser, or open it again if you closed the tab |
-| `:Papermode preview menu` | Pick the output format from a menu |
-| `:Papermode preview log` | Read everything Quarto has printed, starting at the last error |
+| `:Papermode preview [output format]` | Open the [live output](#live-output), or open it again if you closed it |
+| `:Papermode preview menu` | Pick the output format from a menu (Quarto and Markdown documents) |
+| `:Papermode preview log` | Read everything Quarto or LaTeX has printed, starting at the error if there is one |
 | `:Papermode preview stop` | Stop the live output |
 
 Most of these are also Lua functions in `require("papermode")`: `enable()`, `disable()`, `toggle()`, `format()`,
@@ -112,8 +115,8 @@ require("papermode").setup({
 `toggle` works in every buffer, and the other keys only exist while the mode is on.
 
 If you'd rather map them yourself, there are `<Plug>` mappings: `<Plug>(papermode-toggle)`, `-format`, `-lang`, `-fix`,
-`-correct`, `-add-personal`, `-add-project`, `-preview`, `-preview-menu` and `-preview-stop`. The `fix` one also works in
-insert mode, so you can correct a typo and keep typing:
+`-correct`, `-add-personal`, `-add-project`, `-preview`, `-preview-menu` and `-preview-stop`. The `fix` one also works
+in insert mode, so you can correct a typo and keep typing:
 
 ```lua
 vim.keymap.set("i", "<M-x>", "<Plug>(papermode-fix)")
@@ -217,15 +220,20 @@ public repository.
 
 ## Live output
 
-`:Papermode preview` renders the document with Quarto and opens the result in your default browser. From then on, the
-page updates every time you save. It works in Quarto and Markdown documents, with the mode on or off.
+`:Papermode preview` makes the real document and opens it. From then on, it updates every time you save. It works with
+the mode on or off, and what you get depends on the document:
 
-If something is wrong, you get a short message with the reason, and the browser keeps the last good version.
+| Document | Made with | Opens in |
+|----------|-----------|----------|
+| Quarto and Markdown | Quarto | Your default browser, as HTML or PDF |
+| [LaTeX](#latex-documents) | latexmk | Your default PDF viewer |
+
+If something is wrong, you get a short message with the reason, and you keep seeing the last good version.
 `:Papermode preview log` has the whole story.
 
 ### Output format
 
-The plugin uses the first of these that is set:
+In Quarto and Markdown documents, the plugin uses the first of these that is set:
 
 1. The one you chose for the document, from the menu or with a command such as `:Papermode preview typst`. It's
    remembered until you close Neovim
@@ -235,10 +243,33 @@ The plugin uses the first of these that is set:
 `pdf` uses LaTeX, and `typst` makes a PDF too, much faster. When you change the format, Quarto starts again and opens a
 new tab. The old tab stops working, so you can close it.
 
+### LaTeX documents
+
+If your document has several files, name the main one at the start of each chapter, with the path from the chapter:
+
+```tex
+% !TEX root = ../main.tex
+```
+
+Then you can run `:Papermode preview` from any of them. Saving a chapter, the bibliography or any other file that the
+document uses compiles it again.
+
+The engine is pdfLaTeX, unless your `.latexmkrc` has another one or the main file asks for it:
+
+```tex
+% !TEX program = lualatex
+```
+
+The PDF goes next to the main file. The auxiliary files (`.aux`, `.log`, `.toc` and so on) go to
+`stdpath("cache")/papermode/latex/`, and you can delete that folder whenever you want.
+
+The page only updates if your PDF viewer reloads files that change. Okular does.
+
 ### When it stops
 
-The live output stops when you run `:Papermode preview stop`, delete the buffer or leave Neovim. In a website or a book,
-Quarto only keeps one open at a time, so opening another document of the same project stops the first one.
+The live output stops when you run `:Papermode preview stop`, delete the buffer or leave Neovim. A LaTeX document with
+several files stops when you delete the last one. In a website or a book, Quarto only keeps one open at a time, so
+opening another document of the same project stops the first one.
 
 ## What it changes
 
@@ -256,7 +287,8 @@ The plugin only touches buffers with the mode on, and undoes these changes when 
 | `vim.b.papermode` | Set to `true` |
 
 The live output is separate from the mode, and doesn't change your buffers. Quarto writes the HTML or PDF, and sometimes
-a folder with its resources, next to your document or in the output folder of the project. They stay there when it stops.
+a folder with its resources, next to your document or in the output folder of the project. LaTeX only leaves the PDF.
+They stay there when it stops.
 
 ## Health
 
@@ -264,8 +296,8 @@ a folder with its resources, next to your document or in the output folder of th
 :checkhealth papermode
 ```
 
-This tells you which dictionaries you have, whether LTeX+ and Quarto can be used, which live outputs are open and
-whether blink.cmp has the plugin's options.
+This tells you which dictionaries you have, whether LTeX+, Quarto and latexmk can be used, which live outputs are open
+and whether blink.cmp has the plugin's options.
 For each document with the mode on, it also shows the language, the word lists and what is happening with the grammar.
 
 ## Known limitations
@@ -280,6 +312,8 @@ For each document with the mode on, it also shows the language, the word lists a
 - If you save while the first render is still running, Quarto can miss it. The plugin tells you to save again
 - Documents with Python cells need Jupyter, and the ones with R cells need knitr and rmarkdown, in the Python and the R
   that Quarto finds. `quarto check` tells you which ones it uses
+- LaTeX stops at the first error, even at the ones that it could skip and still make a PDF
+- You can't jump between the text and the PDF of a LaTeX document (SyncTeX)
 - Word and ePub have no live output, because a browser can't show them
 - Typing can feel slow in documents of 20,000 lines or more
 
