@@ -7,10 +7,6 @@ local format = require("papermode.format")
 
 local M = {}
 
--- Renamed in Neovim 0.12; 0.11 only has the old name
----@diagnostic disable-next-line: deprecated
-local diff = vim.text and vim.text.diff or vim.diff
-
 ---@class papermode.AutoformatState
 ---@field baseline string The document when it was last saved or read, or when the mode started
 ---@field original? { textwidth: integer, formatoptions: string } Options from before the mode
@@ -29,7 +25,7 @@ end
 ---@param buf integer
 ---@return { [1]: integer, [2]: integer }[]
 local function edited_ranges(buf)
-  local hunks = diff(attached[buf].baseline, read_text(buf), { result_type = "indices" }) --[[@as integer[][] ]]
+  local hunks = vim.text.diff(attached[buf].baseline, read_text(buf), { result_type = "indices" }) --[[@as integer[][] ]]
   local ranges = {}
   for _, hunk in ipairs(hunks) do
     local start, count = hunk[3], hunk[4]

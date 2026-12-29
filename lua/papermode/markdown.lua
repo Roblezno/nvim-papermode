@@ -18,9 +18,9 @@ function M.parser(buf)
   if not is_markdown then
     return nil
   end
-  -- By name, because Quarto has no parser of its own. pcall: Neovim 0.11 raises an error when there is none
-  local ok, parser = pcall(vim.treesitter.get_parser, buf, "markdown")
-  return ok and parser or nil
+  -- By name, because Quarto has no parser of its own
+  local parser = vim.treesitter.get_parser(buf, "markdown")
+  return parser
 end
 
 --- Whether a line is inside a code cell or the YAML header. The lines that open and close them are not
