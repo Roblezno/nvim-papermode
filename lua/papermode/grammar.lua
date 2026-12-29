@@ -236,7 +236,7 @@ local handlers = {
     if not buf or ctx.client_id ~= client_id then
       return
     end
-    progress.finish("success", ("Grammar ready (%s)"):format(loaded))
+    progress.finish("grammar", "success", ("Grammar ready (%s)"):format(loaded))
     -- They are updated a moment after typing, and the text that was checked can be newer
     ignore.refresh(buf)
     params.diagnostics = vim.tbl_filter(function(problem)
@@ -254,7 +254,7 @@ local function stop()
   vim.schedule(function()
     -- With another language, the same message goes on
     if not client_id then
-      progress.finish("cancel", "Grammar check stopped")
+      progress.finish("grammar", "cancel", "Grammar check stopped")
     end
   end)
   if not client then
@@ -341,7 +341,7 @@ local function connect(buf)
         vim.schedule(function()
           -- Another one can have started meanwhile
           if not client_id then
-            progress.finish("failed", "LTeX+ has stopped with an error")
+            progress.finish("grammar", "failed", "LTeX+ has stopped with an error")
           end
         end)
       end
@@ -358,7 +358,7 @@ local function connect(buf)
     -- Later, because after the message of :write it would need a second line, and Neovim would ask to press ENTER
     vim.schedule(function()
       if client_id == id then
-        progress.start(("Loading grammar (%s)"):format(language))
+        progress.start("grammar", ("Loading grammar (%s)"):format(language))
       end
     end)
   end
