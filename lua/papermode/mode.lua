@@ -23,6 +23,7 @@ local window_options = {
 ---@class papermode.State
 ---@field active boolean
 ---@field original? table<string, any> Window options from before the mode; nil until a window shows the buffer
+---@field windows table<integer, table<string, any>> The same, of each window that showed the buffer when the mode started
 ---@field restored table<integer, true> Windows that already have the original options back
 
 ---@type table<integer, papermode.State>
@@ -68,8 +69,9 @@ end
 ---@param state papermode.State
 ---@param win integer
 local function restore(state, win)
-  if state.original then
-    write_options(win, state.original)
+  local original = state.windows[win] or state.original
+  if original then
+    write_options(win, original)
   end
   state.restored[win] = true
 end
@@ -82,16 +84,9 @@ function M.is_active(buf)
   return state ~= nil and state.active
 end
 
----@param buf? integer Current buffer by default
-function M.enable(buf)
-  buf = resolve(buf)
-  if M.is_active(buf) then
-    return
-  end
-  local state = { active = true, restored = {} }
-  -- First, because it fails on an invalid buffer. For statuslines
-  vim.b[buf].papermode = true
-  states[buf] = state
+---@param buf integer
+---@param state papermode.State
+local function start(buf, state)
   -- Before the windows turn 'spell' on, so Neovim doesn't load the dictionary of the previous language
   spelling.attach(buf)
   ignore.attach(buf)
@@ -103,12 +98,31 @@ function M.enable(buf)
   end
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if win ~= current then
+      state.windows[win] = read_options(win)
       apply(state, win)
     end
   end
   autoformat.attach(buf)
   completion.attach(buf)
   keymaps.attach(buf)
+end
+
+---@param buf? integer Current buffer by default
+function M.enable(buf)
+  buf = resolve(buf)
+  if M.is_active(buf) then
+    return
+  end
+  local state = { active = true, restored = {}, windows = {} }
+  -- First, because it fails on an invalid buffer. For statuslines
+  vim.b[buf].papermode = true
+  states[buf] = state
+  local ok, err = pcall(start, buf, state)
+  if not ok then
+    -- All or nothing: undo what was done before the error
+    M.disable(buf)
+    error(err, 0)
+  end
 end
 
 ---@param buf? integer Current buffer by default
@@ -161,6 +175,11 @@ end
 
 --- Follow the buffers in writing mode as they are shown in windows and deleted
 function M.setup()
+  for buf in pairs(states) do
+    if M.is_active(buf) then
+      autoformat.update(buf)
+    end
+  end
   local group = vim.api.nvim_create_augroup("papermode.mode", { clear = true })
   vim.api.nvim_create_autocmd("BufWinEnter", {
     group = group,

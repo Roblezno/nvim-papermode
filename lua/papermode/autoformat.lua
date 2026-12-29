@@ -127,6 +127,18 @@ function M.attach(buf)
   })
 end
 
+--- Follow the options, which another setup() can have changed, in a buffer in writing mode
+---@param buf integer
+function M.update(buf)
+  if not config.options.auto_format then
+    M.detach(buf)
+  elseif attached[buf] then
+    set_options(buf)
+  else
+    M.attach(buf)
+  end
+end
+
 --- Stop wrapping the prose of a buffer and give it its previous options back
 ---@param buf integer
 function M.detach(buf)
