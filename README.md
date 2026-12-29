@@ -11,6 +11,8 @@ where you want it, and your code buffers stay as they are.
   prose
 - Fixes the last typo without moving your cursor, or shows you a menu of suggestions
 - Can also check grammar and style with [LTeX+](https://github.com/ltex-plus/ltex-ls-plus), which runs on your computer
+- Opens the real HTML or PDF of your document in the browser, and updates it every time you save, with
+  [Quarto](https://quarto.org)
 - Remembers the words you accept, in a personal list or in a project list you can share with your co-authors
 - Stops the completion menu and auto-pairs from getting in the way while you write prose. They still work as usual in
   code cells and the YAML header
@@ -22,6 +24,7 @@ where you want it, and your code buffers stay as they are.
 - A dictionary for each language you write in. English comes with Neovim, which offers to download the others the first
   time you need them (`:help spell-load`)
 - Optional: `ltex-ls-plus` in your `PATH`, if you want [grammar checking](#grammar)
+- Optional: `quarto` in your `PATH`, if you want the [live output](#live-output). I use it with Quarto 1.10
 
 ### Plugins
 
@@ -29,7 +32,7 @@ There are no required plugins. These are optional, and papermode uses them if yo
 
 | Plugin | What it's for |
 |--------|---------------|
-| [snacks.nvim](https://github.com/folke/snacks.nvim) | Shows a progress bar while the grammar check loads. See [snacks.nvim](#snacksnvim) |
+| [snacks.nvim](https://github.com/folke/snacks.nvim) | Shows a progress bar while the grammar check loads and during the first render of the live output. See [snacks.nvim](#snacksnvim) |
 | [blink.cmp](https://github.com/saghen/blink.cmp) | Its completion menu stays closed while you write prose. See [blink.cmp](#blinkcmp) |
 | [mini.pairs](https://github.com/nvim-mini/mini.pairs) | It's paused while you write prose. You don't need to configure anything |
 
@@ -57,10 +60,14 @@ Open a document and run `:Papermode`. It never turns on by itself.
 | `:Papermode lang [language]` | Check the document in another language until you turn the mode off. Leave the language out to pick it from a menu |
 | `:Papermode add personal` | Accept the word under the cursor in all your documents |
 | `:Papermode add project` | Accept the word under the cursor in this project, which needs a `.spell` folder (see [Word lists](#word-lists)) |
+| `:Papermode preview [output format]` | Open the [live output](#live-output) in the browser, or open it again if you closed the tab |
+| `:Papermode preview menu` | Pick the output format from a menu |
+| `:Papermode preview log` | Read everything Quarto has printed, starting at the last error |
+| `:Papermode preview stop` | Stop the live output |
 
 Most of these are also Lua functions in `require("papermode")`: `enable()`, `disable()`, `toggle()`, `format()`,
-`fix_last()` and `correct()`. If you want to show the mode in your statusline, `vim.b.papermode` is `true` while it's
-on.
+`fix_last()`, `correct()`, `preview()` and `stop_preview()`. If you want to show the mode in your statusline,
+`vim.b.papermode` is `true` while it's on.
 
 ## Configuration
 
@@ -75,6 +82,7 @@ require("papermode").setup({
   grammar = false,              -- check the grammar with LTeX+: true, or a table, see Grammar below
   ignore = {},                  -- extra Lua patterns for text that is not checked, such as "%u[%u%d]+" for acronyms
   project_spell_dir = ".spell", -- folder with the project's word lists and dismissed problems; false turns it off
+  default_output = "html",      -- output format of documents that don't declare one, such as "pdf" or "typst"
   keymaps = {},                 -- no keys by default, see below
 })
 ```
@@ -94,6 +102,9 @@ require("papermode").setup({
     correct = "<leader>wc",
     add_personal = "<leader>wa",
     add_project = "<leader>wp",
+    preview = "<leader>wv",
+    preview_menu = "<leader>wo",
+    preview_stop = "<leader>ws",
   },
 })
 ```
@@ -101,8 +112,8 @@ require("papermode").setup({
 `toggle` works in every buffer, and the other keys only exist while the mode is on.
 
 If you'd rather map them yourself, there are `<Plug>` mappings: `<Plug>(papermode-toggle)`, `-format`, `-lang`, `-fix`,
-`-correct`, `-add-personal` and `-add-project`. The `fix` one also works in insert mode, so you can correct a typo and
-keep typing:
+`-correct`, `-add-personal`, `-add-project`, `-preview`, `-preview-menu` and `-preview-stop`. The `fix` one also works in
+insert mode, so you can correct a typo and keep typing:
 
 ```lua
 vim.keymap.set("i", "<M-x>", "<Plug>(papermode-fix)")
@@ -204,6 +215,31 @@ delete its line and save the document.
 Hiding a false positive saves the text of the sentence too, so check your `.grammar` files before you commit them to a
 public repository.
 
+## Live output
+
+`:Papermode preview` renders the document with Quarto and opens the result in your default browser. From then on, the
+page updates every time you save. It works in Quarto and Markdown documents, with the mode on or off.
+
+If something is wrong, you get a short message with the reason, and the browser keeps the last good version.
+`:Papermode preview log` has the whole story.
+
+### Output format
+
+The plugin uses the first of these that is set:
+
+1. The one you chose for the document, from the menu or with a command such as `:Papermode preview typst`. It's
+   remembered until you close Neovim
+2. The first one in the `format:` field of the document, or of its project, that a browser can show
+3. The `default_output` option
+
+`pdf` uses LaTeX, and `typst` makes a PDF too, much faster. When you change the format, Quarto starts again and opens a
+new tab. The old tab stops working, so you can close it.
+
+### When it stops
+
+The live output stops when you run `:Papermode preview stop`, delete the buffer or leave Neovim. In a website or a book,
+Quarto only keeps one open at a time, so opening another document of the same project stops the first one.
+
 ## What it changes
 
 The plugin only touches buffers with the mode on, and undoes these changes when you turn it off:
@@ -219,13 +255,17 @@ The plugin only touches buffers with the mode on, and undoes these changes when 
 | `vim.b.minipairs_disable` | Set to `true` while you type prose |
 | `vim.b.papermode` | Set to `true` |
 
+The live output is separate from the mode, and doesn't change your buffers. Quarto writes the HTML or PDF, and sometimes
+a folder with its resources, next to your document or in the output folder of the project. They stay there when it stops.
+
 ## Health
 
 ```vim
 :checkhealth papermode
 ```
 
-This tells you which dictionaries you have, whether LTeX+ can be used and whether blink.cmp has the plugin's options.
+This tells you which dictionaries you have, whether LTeX+ and Quarto can be used, which live outputs are open and
+whether blink.cmp has the plugin's options.
 For each document with the mode on, it also shows the language, the word lists and what is happening with the grammar.
 
 ## Known limitations
@@ -236,6 +276,11 @@ For each document with the mode on, it also shows the language, the word lists a
 - You can check a document in several languages at once (`:Papermode lang es,en`), but you can't set a different one for
   each paragraph. Grammar is only checked in the first one
 - Grammar is only checked in documents saved to a file, in Markdown, LaTeX, Typst, reStructuredText, Org or AsciiDoc
+- The live output shows the last saved version of the document, never the unsaved changes
+- If you save while the first render is still running, Quarto can miss it. The plugin tells you to save again
+- Documents with Python cells need Jupyter, and the ones with R cells need knitr and rmarkdown, in the Python and the R
+  that Quarto finds. `quarto check` tells you which ones it uses
+- Word and ePub have no live output, because a browser can't show them
 - Typing can feel slow in documents of 20,000 lines or more
 
 ## License
