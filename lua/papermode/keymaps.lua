@@ -34,6 +34,9 @@ local actions = {
   add_project = {
     { modes = { "n" }, rhs = "<Cmd>Papermode add project<CR>", desc = "Add the word to the project list" },
   },
+  preview = { { modes = { "n" }, rhs = "<Cmd>Papermode preview<CR>", desc = "Open the live output" } },
+  preview_menu = { { modes = { "n" }, rhs = "<Cmd>Papermode preview menu<CR>", desc = "Choose the output format" } },
+  preview_stop = { { modes = { "n" }, rhs = "<Cmd>Papermode preview stop<CR>", desc = "Stop the live output" } },
 }
 
 ---@class papermode.BufferKey

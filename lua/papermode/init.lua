@@ -65,6 +65,35 @@ function M.correct()
   return require("papermode.corrections").correct()
 end
 
+--- Open the live output of a document in the browser, or its address again if it is already running. Works with writing
+--- mode off too
+---@param opts? { buf?: integer, to?: string } Current buffer by default. `to` is the output format, such as "pdf"
+---@return boolean ok
+---@return string? message Why it couldn't be done. What fails later, such as a render, is told in a notification
+function M.preview(opts)
+  vim.validate("opts", opts, "table", true)
+  opts = opts or {}
+  vim.validate("buf", opts.buf, "number", true)
+  vim.validate("to", opts.to, "string", true)
+  local buf = opts.buf
+  if buf == nil or buf == 0 then
+    buf = vim.api.nvim_get_current_buf()
+  end
+  return require("papermode.preview").start(buf, opts.to)
+end
+
+--- Stop the live output of a document
+---@param buf? integer Current buffer by default
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.stop_preview(buf)
+  vim.validate("buf", buf, "number", true)
+  if buf == nil or buf == 0 then
+    buf = vim.api.nvim_get_current_buf()
+  end
+  return require("papermode.preview").stop(buf)
+end
+
 --- Whether completion should stay out of the way now: writing mode is on and the cursor of the current window is in prose.
 --- For options that blink_opts() doesn't set, and for other completion plugins
 ---@return boolean

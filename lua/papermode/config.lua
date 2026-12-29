@@ -12,6 +12,9 @@ local M = {}
 ---@field correct? string Open the correction menu
 ---@field add_personal? string Add the word under the cursor to the personal list
 ---@field add_project? string Add the word under the cursor to the project list
+---@field preview? string Open the live output
+---@field preview_menu? string Choose the output format of the live output
+---@field preview_stop? string Stop the live output
 
 -- How the grammar is checked
 ---@class papermode.Grammar
@@ -65,7 +68,18 @@ local grammar_defaults = {
   memory = 1024, -- 512 is enough for most languages, but German doesn't fit, and LTeX+ stops answering
 }
 
-local actions = { "toggle", "format", "lang", "fix", "correct", "add_personal", "add_project" }
+local actions = {
+  "toggle",
+  "format",
+  "lang",
+  "fix",
+  "correct",
+  "add_personal",
+  "add_project",
+  "preview",
+  "preview_menu",
+  "preview_stop",
+}
 
 -- Current options, read by the other modules. Defaults until setup() is called
 ---@type papermode.Config
