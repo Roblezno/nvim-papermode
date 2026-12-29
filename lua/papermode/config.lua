@@ -29,7 +29,7 @@ local M = {}
 ---@field completion boolean Keep completion and auto-pairs quiet in prose
 ---@field grammar papermode.Grammar|false Check the grammar with LTeX+; false turns it off
 ---@field ignore string[] Extra Lua patterns for text that is not checked
----@field project_spell_dir string|false Folder with the project's word lists; false turns them off
+---@field project_spell_dir string|false Folder with the project's word lists and dismissed problems; false turns it off
 ---@field keymaps papermode.Keymaps Keys to set while the mode is on
 
 -- Same fields, all optional: what the user passes to setup()
