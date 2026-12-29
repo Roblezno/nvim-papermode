@@ -15,11 +15,11 @@ local M = {}
 ---@type table<integer, papermode.CompletionState>
 local attached = {}
 
---- Whether completion should stay out of the way at the cursor of the current window
+--- Whether the cursor of the current window is in the prose of a buffer with writing mode on
 ---@return boolean
-function M.is_quiet()
+function M.in_prose()
   local buf = vim.api.nvim_get_current_buf()
-  if not (config.options.completion and attached[buf]) then
+  if not attached[buf] then
     return false
   end
   -- On the command line the cursor of the window is still in the document, but what is being typed is a command
@@ -29,19 +29,44 @@ function M.is_quiet()
   return markdown.is_prose(buf, vim.api.nvim_win_get_cursor(0)[1] - 1)
 end
 
---- Whether the menu of blink.cmp can open by itself. Always the same function, so health.lua can tell if blink.cmp has it
+--- Whether completion should stay out of the way at the cursor of the current window
 ---@return boolean
-function M.auto_show()
+function M.is_quiet()
+  return config.options.completion and M.in_prose()
+end
+
+--- Whether the menu of blink.cmp can open by itself. Always the same function, so health.lua can tell if blink.cmp has it
+---@param ctx? table The context of blink.cmp
+---@return boolean
+function M.auto_show(ctx)
+  -- A menu opened by hand closes while it has no words, and the ones of the dictionaries can come a moment later. By then
+  -- blink.cmp has forgotten who opened it, and asks again
+  if vim.tbl_get(ctx or {}, "trigger", "initial_kind") == "manual" then
+    return true
+  end
   return not M.is_quiet()
 end
 
---- Options for blink.cmp. A menu opened by hand doesn't use them, so it also works in prose
+--- Options for blink.cmp. In prose, its menu only opens by hand
 ---@return table
 function M.blink_opts()
   return {
     completion = {
       menu = {
         auto_show = M.auto_show,
+      },
+    },
+    sources = {
+      providers = {
+        -- Not used until the user adds "papermode" to their list of sources, which would replace one set here
+        papermode = {
+          name = "Dictionary",
+          module = "papermode.blink",
+          -- The words of the document don't wait for the dictionaries to load
+          async = true,
+          -- Below the buffer source, which has -3, even with the points that blink.cmp gives to the most used words
+          score_offset = -10,
+        },
       },
     },
   }
