@@ -1,5 +1,5 @@
 ---
-title: "Documento de prueba de writing-mode"
+title: "Documento de prueba de papermode"
 lang: es
 format: html
 execute:
@@ -8,9 +8,9 @@ execute:
 
 # 1. Párrafos largos
 
-Este párrafo ocupa una sola línea del archivo y es más largo que el ancho máximo. Al ejecutar `:WritingMode format` tiene que quedar partido en líneas de hasta cien columnas, con los cortes siempre entre palabras y nunca en mitad de una. Si se deshace una vez, vuelve a ser una sola línea.
+Este párrafo ocupa una sola línea del archivo y es más largo que el ancho máximo. Al ejecutar `:Papermode format` tiene que quedar partido en líneas de hasta cien columnas, con los cortes siempre entre palabras y nunca en mitad de una. Si se deshace una vez, vuelve a ser una sola línea.
 
-Este segundo párrafo es mucho más largo y sirve para probar el formato de una selección. Si se selecciona solo esta línea y se ejecuta `:WritingMode format`, tiene que partirse este párrafo y ninguno más. También sirve para comprobar que el cursor no se pierde. Basta con dejarlo sobre una palabra de la mitad del párrafo, formatear y ver que sigue encima de la misma palabra, aunque ahora esté en otra línea. Antes de formatear, con el modo encendido, el párrafo se ajusta a la ventana sin cambiar el archivo, y las filas se cortan entre palabras. En una ventana de menos de cien columnas pasa lo mismo con los párrafos ya formateados, de forma que el texto nunca se sale por la derecha.
+Este segundo párrafo es mucho más largo y sirve para probar el formato de una selección. Si se selecciona solo esta línea y se ejecuta `:Papermode format`, tiene que partirse este párrafo y ninguno más. También sirve para comprobar que el cursor no se pierde. Basta con dejarlo sobre una palabra de la mitad del párrafo, formatear y ver que sigue encima de la misma palabra, aunque ahora esté en otra línea. Antes de formatear, con el modo encendido, el párrafo se ajusta a la ventana sin cambiar el archivo, y las filas se cortan entre palabras. En una ventana de menos de cien columnas pasa lo mismo con los párrafos ya formateados, de forma que el texto nunca se sale por la derecha.
 
 Un párrafo corto.
 
@@ -63,7 +63,7 @@ This paragraph is in English, so nearly every word is a typo while the document 
 
 Este párrafo ya está partido,
 pero en líneas
-demasiado cortas, y al formatear el documento con `:WritingMode format` tiene que quedar en líneas de hasta cien columnas, sin cortar la fórmula $a + b + c + d = e$ ni el código `x = 1 + 2`. El guion suelto - como este - nunca empieza una línea, porque parecería una lista.
+demasiado cortas, y al formatear el documento con `:Papermode format` tiene que quedar en líneas de hasta cien columnas, sin cortar la fórmula $a + b + c + d = e$ ni el código `x = 1 + 2`. El guion suelto - como este - nunca empieza una línea, porque parecería una lista.
 
 Esta línea termina en un salto forzado\
 y esta debe seguir en su propia línea.

@@ -1,20 +1,20 @@
 -- Corrects typos with the suggestions of Neovim's spell checker
 -- HELP: :help spellbadword(), :help spellsuggest(), :help 'spellsuggest', :help undo-break, :help vim.ui.select()
 
-local format = require("writing-mode.format")
-local ignore = require("writing-mode.ignore")
-local mode = require("writing-mode.mode")
-local wordlists = require("writing-mode.wordlists")
+local format = require("papermode.format")
+local ignore = require("papermode.ignore")
+local mode = require("papermode.mode")
+local wordlists = require("papermode.wordlists")
 
 local M = {}
 
 -- Follows the word of an open menu, in case the text around it changes meanwhile
-local namespace = vim.api.nvim_create_namespace("writing-mode.corrections")
+local namespace = vim.api.nvim_create_namespace("papermode.corrections")
 
 -- Suggestions in the menu. The right one is rarely further down
 local max_suggestions = 10
 
----@class writing-mode.Typo
+---@class papermode.Typo
 ---@field text string
 ---@field kind string What is wrong with it: "bad", "caps", "rare" or "local"
 ---@field row integer 1-based line
@@ -23,7 +23,7 @@ local max_suggestions = 10
 
 --- The words of a line that Neovim marks, in order. It moves the cursor of the current window
 ---@param row integer 1-based
----@return writing-mode.Typo[]
+---@return papermode.Typo[]
 local function find_in_line(row)
   local size = #vim.fn.getline(row)
   local typos = {}
@@ -45,13 +45,13 @@ end
 --- The closest marked word that starts before the cursor, in its paragraph
 ---@param buf integer The current buffer
 ---@param only_bad boolean Leave out the words that are well spelled, such as the ones without their capital
----@return writing-mode.Typo?
+---@return papermode.Typo?
 local function find_last(buf, only_bad)
   local row, col = unpack(vim.api.nvim_win_get_cursor(0))
   -- In insert mode the cursor is between two characters; in normal mode it is on one, which counts too
   local limit = vim.api.nvim_get_mode().mode:find("^[iR]") and col or col + 1
   local view = vim.fn.winsaveview()
-  local found ---@type writing-mode.Typo?
+  local found ---@type papermode.Typo?
   for i = row, format.paragraph_start(buf, row), -1 do
     for _, typo in ipairs(find_in_line(i)) do
       if (typo.kind == "bad" or not only_bad) and (i < row or typo.from < limit) then
@@ -83,7 +83,7 @@ end
 
 --- Replace a typo. The cursor stays where it was in the text
 ---@param buf integer
----@param typo writing-mode.Typo
+---@param typo papermode.Typo
 ---@param text string
 local function replace(buf, typo, text)
   -- Setting the option, even to the same value, starts a new undo step. Before and after, so that undoing the correction
@@ -96,7 +96,7 @@ end
 
 --- The typo to correct in the current buffer
 ---@param only_bad boolean
----@return writing-mode.Typo?
+---@return papermode.Typo?
 ---@return string? message Why there is none
 local function target(only_bad)
   local buf = vim.api.nvim_get_current_buf()
@@ -131,21 +131,21 @@ function M.fix_last()
   return true
 end
 
----@class writing-mode.MenuItem
+---@class papermode.MenuItem
 ---@field label string
 ---@field replacement? string Text to put in place of the typo
----@field list? writing-mode.ListName List where the typo is added
+---@field list? papermode.ListName List where the typo is added
 
 ---@param buf integer
----@param typo writing-mode.Typo
----@return writing-mode.MenuItem[]
+---@param typo papermode.Typo
+---@return papermode.MenuItem[]
 local function menu_items(buf, typo)
   if typo.kind == "caps" then
     -- The word itself is right, so there is nothing else to suggest or to add to a list
     local capital = vim.fn.toupper(vim.fn.strcharpart(typo.text, 0, 1)) .. vim.fn.strcharpart(typo.text, 1)
     return { { label = capital, replacement = capital } }
   end
-  local items = {} ---@type writing-mode.MenuItem[]
+  local items = {} ---@type papermode.MenuItem[]
   for _, suggestion in ipairs(vim.fn.spellsuggest(typo.text, max_suggestions)) do
     table.insert(items, { label = suggestion, replacement = suggestion })
   end
@@ -159,9 +159,9 @@ end
 
 --- Do what was chosen in the menu
 ---@param buf integer
----@param typo writing-mode.Typo As it was when the menu opened
+---@param typo papermode.Typo As it was when the menu opened
 ---@param mark integer Extmark that follows it
----@param item? writing-mode.MenuItem nil if the menu was closed without choosing
+---@param item? papermode.MenuItem nil if the menu was closed without choosing
 ---@return boolean ok
 ---@return string? message Why it couldn't be done
 local function choose(buf, typo, mark, item)
@@ -210,14 +210,14 @@ function M.correct()
   })
   vim.ui.select(items, {
     prompt = ("Correct %q:"):format(typo.text),
-    kind = "writing-mode.correction",
+    kind = "papermode.correction",
     format_item = function(item)
       return item.label
     end,
   }, function(item)
     local ok, reason = choose(buf, typo, mark, item)
     if not ok then
-      vim.notify("WritingMode: " .. reason, vim.log.levels.ERROR)
+      vim.notify("Papermode: " .. reason, vim.log.levels.ERROR)
     end
   end)
   return true

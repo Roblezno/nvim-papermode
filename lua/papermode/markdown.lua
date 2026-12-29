@@ -4,7 +4,7 @@
 
 local M = {}
 
----@class writing-mode.Span
+---@class papermode.Span
 ---@field from integer First byte, 1-based
 ---@field to integer Last byte, included
 
@@ -63,7 +63,7 @@ end
 
 --- The parts of a text that are not words, in order: code spans, formulas, shortcodes and attributes
 ---@param text string
----@return writing-mode.Span[]
+---@return papermode.Span[]
 function M.find_spans(text)
   local spans = {}
   local pos = 1

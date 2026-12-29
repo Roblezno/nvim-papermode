@@ -2,19 +2,19 @@
 -- Neovim keeps each one in a text file, and reads the words from a compiled copy next to it
 -- HELP: :help 'spellfile', :help zg, :help :mkspell
 
-local config = require("writing-mode.config")
+local config = require("papermode.config")
 
 local M = {}
 
----@class writing-mode.WordlistsState
+---@class papermode.WordlistsState
 ---@field original string 'spellfile' from before the mode
 ---@field own string? The user's own 'spellfile'; nil if there is none, and the default list is used
 ---@field applied? string Last lists set here
 ---@field positions { personal?: integer, project?: integer } Where each list is in 'spellfile'
 
----@alias writing-mode.ListName "personal"|"project"
+---@alias papermode.ListName "personal"|"project"
 
----@type table<integer, writing-mode.WordlistsState>
+---@type table<integer, papermode.WordlistsState>
 local attached = {}
 
 -- Lists that couldn't be compiled, to say it only once
@@ -22,7 +22,7 @@ local failed = {} ---@type table<string, true>
 
 ---@param message string
 local function warn(message)
-  vim.notify("WritingMode: " .. message, vim.log.levels.WARN)
+  vim.notify("Papermode: " .. message, vim.log.levels.WARN)
 end
 
 --- The list that Neovim uses by itself when 'spellfile' is empty
@@ -162,7 +162,7 @@ end
 
 --- Whether a buffer has a list where words can be added
 ---@param buf integer
----@param name writing-mode.ListName
+---@param name papermode.ListName
 ---@return boolean
 function M.has(buf, name)
   local state = attached[buf]
@@ -171,7 +171,7 @@ end
 
 --- Accept a word from now on, as zg does
 ---@param buf integer
----@param name writing-mode.ListName
+---@param name papermode.ListName
 ---@param word? string The one under the cursor by default, for which the buffer has to be the current one
 ---@return boolean ok
 ---@return string? message Why it couldn't be done

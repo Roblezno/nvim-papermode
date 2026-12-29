@@ -2,12 +2,12 @@
 -- gets an extmark with `spell = false`, which works with treesitter and with regex syntax
 -- HELP: :help nvim_buf_set_extmark(), :help spell-syntax
 
-local config = require("writing-mode.config")
-local markdown = require("writing-mode.markdown")
+local config = require("papermode.config")
+local markdown = require("papermode.markdown")
 
 local M = {}
 
-local namespace = vim.api.nvim_create_namespace("writing-mode.ignore")
+local namespace = vim.api.nvim_create_namespace("papermode.ignore")
 
 -- Milliseconds between a change and the update of the ignored spans. Changes made meanwhile share the same update
 local min_delay = 100
@@ -15,12 +15,12 @@ local min_delay = 100
 -- In very long documents updates are slower, so they are spaced out: the delay is this many times what the last one took
 local delay_factor = 10
 
----@class writing-mode.IgnoreState
+---@class papermode.IgnoreState
 ---@field pending boolean Whether an update is on its way
 ---@field delay integer Milliseconds to wait before the next update
 ---@field synmaxcol? integer 'synmaxcol' from before the mode; nil if it was not changed
 
----@type table<integer, writing-mode.IgnoreState>
+---@type table<integer, papermode.IgnoreState>
 local attached = {}
 
 -- Blocks without prose
@@ -66,7 +66,7 @@ local math_environments = {
   tikzpicture = true,
 }
 
----@class writing-mode.Range 0-based position, with the end not included
+---@class papermode.Range 0-based position, with the end not included
 ---@field row integer
 ---@field col integer
 ---@field end_row integer
@@ -74,7 +74,7 @@ local math_environments = {
 
 ---@param text string
 ---@param pattern string
----@param spans writing-mode.Span[] Where the matches are added
+---@param spans papermode.Span[] Where the matches are added
 local function find_pattern(text, pattern, spans)
   local pos = 1
   while pos <= #text do
@@ -97,7 +97,7 @@ end
 --- Ignored spans of a piece of prose
 ---@param source string[] Lines of the document
 ---@param node TSNode
----@param ranges writing-mode.Range[] Where they are added
+---@param ranges papermode.Range[] Where they are added
 local function add_text(source, node, ranges)
   local row, col, end_row, end_col = node:range()
   local lines = {}
@@ -150,7 +150,7 @@ end
 --- doesn't know them: a formula with a line that starts with "- " is a list for it
 ---@param source string[]
 ---@param skip table<integer, true> Lines of the ignored blocks, 1-based
----@param ranges writing-mode.Range[] Where they are added
+---@param ranges papermode.Range[] Where they are added
 local function add_line_blocks(source, skip, ranges)
   --- Where the text that closes a formula ends
   ---@param first integer
@@ -195,9 +195,9 @@ end
 
 ---@param buf integer
 ---@param source string[] Lines of the document
----@return writing-mode.Range[]
+---@return papermode.Range[]
 local function find_ranges(buf, source)
-  local ranges = {} ---@type writing-mode.Range[]
+  local ranges = {} ---@type papermode.Range[]
   local parser = markdown.parser(buf)
   if parser then
     local skip = {} ---@type table<integer, true>
@@ -227,7 +227,7 @@ local function find_ranges(buf, source)
   -- The user's patterns work line by line in any document, so ^ and $ are the start and the end of a line
   for _, pattern in ipairs(config.options.ignore) do
     for i, line in ipairs(source) do
-      local spans = {} ---@type writing-mode.Span[]
+      local spans = {} ---@type papermode.Span[]
       find_pattern(line, pattern, spans)
       for _, span in ipairs(spans) do
         table.insert(ranges, { row = i - 1, col = span.from - 1, end_row = i - 1, end_col = span.to })
@@ -250,7 +250,7 @@ end
 local function update(buf)
   local started = vim.uv.hrtime()
   local source = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-  local wanted = {} ---@type table<string, writing-mode.Range>
+  local wanted = {} ---@type table<string, papermode.Range>
   for _, range in ipairs(find_ranges(buf, source)) do
     -- A block that ends with the document has its end after the last line
     if range.end_row >= #source then
@@ -310,7 +310,7 @@ end
 ---@param buf integer
 ---@return integer
 local function create_group(buf)
-  return vim.api.nvim_create_augroup("writing-mode.ignore." .. buf, { clear = true })
+  return vim.api.nvim_create_augroup("papermode.ignore." .. buf, { clear = true })
 end
 
 --- Start hiding from the spell checker what is not prose

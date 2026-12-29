@@ -2,11 +2,11 @@
 -- readable in windows narrower than the text
 -- HELP: :help local-options, :help vim.wo
 
-local autoformat = require("writing-mode.autoformat")
-local completion = require("writing-mode.completion")
-local ignore = require("writing-mode.ignore")
-local keymaps = require("writing-mode.keymaps")
-local spelling = require("writing-mode.spelling")
+local autoformat = require("papermode.autoformat")
+local completion = require("papermode.completion")
+local ignore = require("papermode.ignore")
+local keymaps = require("papermode.keymaps")
+local spelling = require("papermode.spelling")
 
 local M = {}
 
@@ -20,12 +20,12 @@ local window_options = {
   spell = true, -- in the language that spelling.lua sets
 }
 
----@class writing-mode.State
+---@class papermode.State
 ---@field active boolean
 ---@field original? table<string, any> Window options from before the mode; nil until a window shows the buffer
 ---@field restored table<integer, true> Windows that already have the original options back
 
----@type table<integer, writing-mode.State>
+---@type table<integer, papermode.State>
 local states = {}
 
 ---@param buf? integer
@@ -57,7 +57,7 @@ local function write_options(win, values)
   end
 end
 
----@param state writing-mode.State
+---@param state papermode.State
 ---@param win integer
 local function apply(state, win)
   -- Saved only once: a split copies the mode's options, so they are not the original ones there
@@ -65,7 +65,7 @@ local function apply(state, win)
   write_options(win, window_options)
 end
 
----@param state writing-mode.State
+---@param state papermode.State
 ---@param win integer
 local function restore(state, win)
   if state.original then
@@ -90,7 +90,7 @@ function M.enable(buf)
   end
   local state = { active = true, restored = {} }
   -- First, because it fails on an invalid buffer. For statuslines
-  vim.b[buf].writing_mode = true
+  vim.b[buf].papermode = true
   states[buf] = state
   -- Before the windows turn 'spell' on, so Neovim doesn't load the dictionary of the previous language
   spelling.attach(buf)
@@ -119,7 +119,7 @@ function M.disable(buf)
     return
   end
   state.active = false
-  vim.b[buf].writing_mode = nil
+  vim.b[buf].papermode = nil
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     restore(state, win)
   end
@@ -161,7 +161,7 @@ end
 
 --- Follow the buffers in writing mode as they are shown in windows and deleted
 function M.setup()
-  local group = vim.api.nvim_create_augroup("writing-mode.mode", { clear = true })
+  local group = vim.api.nvim_create_augroup("papermode.mode", { clear = true })
   vim.api.nvim_create_autocmd("BufWinEnter", {
     group = group,
     desc = "Apply writing mode to new windows",

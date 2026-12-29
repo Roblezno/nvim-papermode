@@ -4,7 +4,7 @@
 local M = {}
 
 -- Key of each action. The ones left out have none
----@class writing-mode.Keymaps
+---@class papermode.Keymaps
 ---@field toggle? string Turn the mode on or off. The only one that also works with the mode off
 ---@field format? string Wrap the document, or the selection
 ---@field lang? string Choose the document language
@@ -13,26 +13,26 @@ local M = {}
 ---@field add_personal? string Add the word under the cursor to the personal list
 ---@field add_project? string Add the word under the cursor to the project list
 
----@class writing-mode.Config
+---@class papermode.Config
 ---@field width integer Maximum width of the lines of prose, in columns
 ---@field auto_format boolean Wrap prose while typing, and the edited paragraphs on save
 ---@field default_lang string|false Language of documents that don't declare one; false keeps 'spelllang'
 ---@field completion boolean Keep completion and auto-pairs quiet in prose
 ---@field ignore string[] Extra Lua patterns for text that is not checked for typos
 ---@field project_spell_dir string|false Folder with the project's word lists; false turns them off
----@field keymaps writing-mode.Keymaps Keys to set while the mode is on
+---@field keymaps papermode.Keymaps Keys to set while the mode is on
 
 -- Same fields, all optional: what the user passes to setup()
----@class writing-mode.Opts
+---@class papermode.Opts
 ---@field width? integer
 ---@field auto_format? boolean
 ---@field default_lang? string|false
 ---@field completion? boolean
 ---@field ignore? string[]
 ---@field project_spell_dir? string|false
----@field keymaps? writing-mode.Keymaps
+---@field keymaps? papermode.Keymaps
 
----@type writing-mode.Config
+---@type papermode.Config
 M.defaults = {
   width = 100,
   auto_format = true,
@@ -46,7 +46,7 @@ M.defaults = {
 local actions = { "toggle", "format", "lang", "fix", "correct", "add_personal", "add_project" }
 
 -- Current options, read by the other modules. Defaults until setup() is called
----@type writing-mode.Config
+---@type papermode.Config
 M.options = vim.deepcopy(M.defaults)
 
 ---@param v any
@@ -76,7 +76,7 @@ local function is_pattern_list(v)
   return true
 end
 
----@param keymaps writing-mode.Keymaps
+---@param keymaps papermode.Keymaps
 local function validate_keymaps(keymaps)
   vim.validate("keymaps", keymaps, "table")
   local used = {} ---@type table<string, string>
@@ -96,7 +96,7 @@ local function validate_keymaps(keymaps)
   end
 end
 
----@param cfg writing-mode.Config
+---@param cfg papermode.Config
 local function validate(cfg)
   vim.validate("width", cfg.width, is_width, "a positive whole number")
   vim.validate("auto_format", cfg.auto_format, "boolean")
@@ -108,8 +108,8 @@ local function validate(cfg)
 end
 
 --- Merge user options over the defaults, validate them and store them in M.options
----@param opts? writing-mode.Opts
----@return writing-mode.Config
+---@param opts? papermode.Opts
+---@return papermode.Config
 function M.setup(opts)
   vim.validate("opts", opts, "table", true)
   -- deepcopy so the merge never shares (and later mutates) the defaults' nested tables
