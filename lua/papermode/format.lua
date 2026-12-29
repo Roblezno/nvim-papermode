@@ -11,6 +11,7 @@ local M = {}
 ---@field first integer 1-based line
 ---@field last integer 1-based line, included
 ---@field col integer Byte where the text starts in the first line, after the indent and the list or quote markers
+---@field in_list boolean Whether it is inside a list item
 
 ---@class papermode.Word
 ---@field text string
@@ -34,13 +35,43 @@ local line_start_patterns = {
   "^[-=]+$",
   "^```",
   "^~~~",
+  "^~$", -- definitions
+  "^%*%*%*+$", -- horizontal rules
+  "^___+$",
   "^%(?#?%d*[.)]$", -- 1. 1) (1) #.
   "^%(?%a[.)]$", -- a. a) (a)
   "^%(?[ivxlcdm]+[.)]$", -- roman numerals
   "^%(?[IVXLCDM]+[.)]$",
   "^%(@[%w_-]*%)$", -- numbered examples: (@) (@name)
   "^</?%a[%w-]*/?>?$", -- HTML tags
+  "^<[!?]", -- HTML comments and declarations
+  "^%[%^[^%]]+%]", -- footnotes: inside the text of another one, it would end it
 }
+
+-- Pandoc's lists that the markdown parser takes for prose, with the space after the marker
+local list_patterns = {
+  "^%(?%d+[.)][ \t]+", -- 2. 2) (2)
+  "^#%.[ \t]+",
+  "^%(?%l[.)][ \t]+", -- a. a) (a)
+  "^%(?[ivxlcdm]+[.)][ \t]+", -- roman numerals
+  "^%(?[IVXLCDM][IVXLCDM]+[.)][ \t]+",
+  "^%(?%u%)[ \t]+", -- A) (A)
+  "^%u%.[ \t][ \t]+", -- A. needs two spaces, which tells it from the initial of a name
+  "^%(@[%w_-]*%)[ \t]+", -- numbered examples: (@) (@name)
+}
+
+--- The marker of a list item at the start of a text, and the space after it
+---@param text string
+---@return string?
+local function find_list_marker(text)
+  for _, pattern in ipairs(list_patterns) do
+    -- An item can be empty, without a space after the marker
+    local marker = (text .. " "):match(pattern)
+    if marker then
+      return marker:sub(1, #text)
+    end
+  end
+end
 
 ---@param text string
 ---@return boolean
@@ -60,22 +91,24 @@ end
 local function find_blocks(parser, source)
   local blocks = {}
   ---@param node TSNode
-  local function visit(node)
+  ---@param in_list boolean
+  local function visit(node, in_list)
     local kind = node:type()
     if kind == "paragraph" then
       local row, col, end_row, end_col = node:range()
       -- It ends at the start of the next line, or after that line's indent and quote markers
       local ends_before = (source[end_row + 1] or ""):sub(1, end_col):find("^[%s>]*$") ~= nil
-      table.insert(blocks, { first = row + 1, last = ends_before and end_row or end_row + 1, col = col })
+      local last = ends_before and end_row or end_row + 1
+      table.insert(blocks, { first = row + 1, last = last, col = col, in_list = in_list })
     elseif kind ~= "setext_heading" then
       for child in node:iter_children() do
-        visit(child)
+        visit(child, in_list or kind == "list_item")
       end
     end
   end
   -- Without arguments it doesn't parse the languages inside the document, which are not needed
   for _, tree in pairs(parser:parse() or {}) do
-    visit(tree:root())
+    visit(tree:root(), false)
   end
   return blocks
 end
@@ -258,8 +291,11 @@ local function wrap_block(block, source, environments, edits, from)
   end
   -- The next lines keep the quote markers, and line up with the text of a list item
   local first_prefix = source[block.first]:sub(1, block.col)
-  local prefix = first_prefix:gsub("[^>%s]", " ")
-  local _, quotes = prefix:gsub(">", "")
+  local block_prefix = first_prefix:gsub("[^>%s]", " ")
+  local _, quotes = block_prefix:gsub(">", "")
+  local prefix = block_prefix
+  -- As in Pandoc: a paragraph is a list from its first line or not at all, except inside another list
+  local can_be_list = block.in_list or find_list_marker(source[block.first]:sub(block.col + 1)) ~= nil
 
   local pending = {} ---@type papermode.Line[]
   local function flush()
@@ -280,15 +316,26 @@ local function wrap_block(block, source, environments, edits, from)
     end
     local text = line:sub(col + 1)
 
+    -- Also above the line where the changes start: the lines below belong to the last item
+    local list_marker = can_be_list and not in_math and not environments[i] and find_list_marker(text) or nil
+    if list_marker then
+      flush()
+      local own = line:sub(1, col):gsub("[^>%s]", " ")
+      local _, own_quotes = own:gsub(">", "")
+      -- The next lines of the item line up with its text
+      prefix = (own_quotes == quotes and own or block_prefix) .. list_marker:gsub("%S", " ")
+    end
+
     local fence = count_math_fences(text) % 2 == 1
     if in_math or fence or environments[i] or is_fixed(text) then
       flush()
       in_math = in_math ~= fence
     elseif i >= from then
       -- Definitions and footnotes can follow a line of text
-      local marker = text:match("^[:~][ \t]+") or text:match("^%[%^[^%]]+%]:[ \t]*")
+      local marker = list_marker or text:match("^[:~][ \t]+") or text:match("^%[%^[^%]]+%]:[ \t]*")
       if marker then
         flush()
+        prefix = list_marker and prefix or block_prefix
         -- Out of the text, to keep the space after it
         col = col + #marker
         text = text:sub(#marker + 1)
