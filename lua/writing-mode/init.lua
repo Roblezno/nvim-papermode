@@ -64,4 +64,18 @@ function M.correct()
   return require("writing-mode.corrections").correct()
 end
 
+--- Whether completion should stay out of the way now: writing mode is on and the cursor of the current window is in prose.
+--- For options that blink_opts() doesn't set, and for other completion plugins
+---@return boolean
+function M.is_quiet()
+  return require("writing-mode.completion").is_quiet()
+end
+
+--- blink.cmp options that only open its menu in prose when it is asked for, to deep-merge into
+--- require("blink.cmp").setup()
+---@return table
+function M.blink_opts()
+  return require("writing-mode.completion").blink_opts()
+end
+
 return M
