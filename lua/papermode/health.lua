@@ -6,7 +6,9 @@ local config = require("papermode.config")
 local format = require("papermode.format")
 local grammar = require("papermode.grammar")
 local mode = require("papermode.mode")
+local preview = require("papermode.preview")
 local progress = require("papermode.progress")
+local quarto = require("papermode.quarto")
 local spelling = require("papermode.spelling")
 local wordlists = require("papermode.wordlists")
 
@@ -94,6 +96,30 @@ local function check_grammar()
     vim.health.info("The notifier of snacks.nvim is not on or not loaded yet: a message shows that LTeX+ is loading")
   end
   vim.health.info(("Checked %s, with up to %d MB for the documents"):format(moments[options.check], options.memory))
+end
+
+local function check_preview()
+  vim.health.start("papermode: live output")
+  local path = vim.fn.exepath(quarto.program)
+  if path == "" then
+    vim.health.info("Quarto is not installed or not in the PATH. Only :Papermode preview needs it")
+    return
+  end
+  local version = quarto.version()
+  if not version then
+    vim.health.warn(("%s doesn't work"):format(path), { "Run `quarto check` in a terminal to see why" })
+    return
+  end
+  vim.health.ok(("Quarto %s: %s"):format(version, vim.fn.fnamemodify(path, ":~")))
+  vim.health.info(("Documents that don't declare an output format open in %s"):format(config.options.default_output))
+  for _, running in ipairs(preview.running()) do
+    local name = vim.fn.fnamemodify(running.file, ":~:.")
+    if running.address then
+      vim.health.ok(("%s: open in %s, at %s"):format(name, running.to, running.address))
+    else
+      vim.health.info(("%s: being rendered"):format(name))
+    end
+  end
 end
 
 ---@param buf integer
@@ -205,6 +231,7 @@ function M.check()
   check_markdown()
   check_spelling()
   check_grammar()
+  check_preview()
   check_documents()
   check_completion()
 end

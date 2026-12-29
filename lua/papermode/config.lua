@@ -12,6 +12,9 @@ local M = {}
 ---@field correct? string Open the correction menu
 ---@field add_personal? string Add the word under the cursor to the personal list
 ---@field add_project? string Add the word under the cursor to the project list
+---@field preview? string Open the live output
+---@field preview_menu? string Choose the output format of the live output
+---@field preview_stop? string Stop the live output
 
 -- How the grammar is checked
 ---@class papermode.Grammar
@@ -30,6 +33,7 @@ local M = {}
 ---@field grammar papermode.Grammar|false Check the grammar with LTeX+; false turns it off
 ---@field ignore string[] Extra Lua patterns for text that is not checked
 ---@field project_spell_dir string|false Folder with the project's word lists and dismissed problems; false turns it off
+---@field default_output string Output format of documents that don't declare one, such as "html", "pdf" or "typst"
 ---@field keymaps papermode.Keymaps Keys to set while the mode is on
 
 -- Same fields, all optional: what the user passes to setup()
@@ -41,6 +45,7 @@ local M = {}
 ---@field grammar? papermode.GrammarOpts|boolean
 ---@field ignore? string[]
 ---@field project_spell_dir? string|false
+---@field default_output? string
 ---@field keymaps? papermode.Keymaps
 
 ---@type papermode.Config
@@ -52,6 +57,7 @@ M.defaults = {
   grammar = false,
   ignore = {},
   project_spell_dir = ".spell",
+  default_output = "html",
   keymaps = {},
 }
 
@@ -62,7 +68,18 @@ local grammar_defaults = {
   memory = 1024, -- 512 is enough for most languages, but German doesn't fit, and LTeX+ stops answering
 }
 
-local actions = { "toggle", "format", "lang", "fix", "correct", "add_personal", "add_project" }
+local actions = {
+  "toggle",
+  "format",
+  "lang",
+  "fix",
+  "correct",
+  "add_personal",
+  "add_project",
+  "preview",
+  "preview_menu",
+  "preview_stop",
+}
 
 -- Current options, read by the other modules. Defaults until setup() is called
 ---@type papermode.Config
@@ -139,6 +156,9 @@ local function validate(cfg)
   vim.validate("completion", cfg.completion, "boolean")
   vim.validate("ignore", cfg.ignore, is_pattern_list, "a list of valid Lua patterns")
   vim.validate("project_spell_dir", cfg.project_spell_dir, is_name_or_false, "a folder name or false")
+  vim.validate("default_output", cfg.default_output, function(v)
+    return type(v) == "string" and v:find("^%w[%w_+-]*$") ~= nil
+  end, 'an output format such as "html"')
   validate_grammar(cfg.grammar)
   validate_keymaps(cfg.keymaps)
 end
