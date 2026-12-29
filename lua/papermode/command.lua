@@ -94,6 +94,26 @@ local subcommands = {
       end
     end,
   },
+  preview = {
+    value = "an output format, or stop",
+    optional = true,
+    complete = function()
+      return { "html", "pdf", "typst", "stop" }
+    end,
+    run = function(args)
+      local preview = require("papermode.preview")
+      local buf = vim.api.nvim_get_current_buf()
+      local ok, message
+      if args.value == "stop" then
+        ok, message = preview.stop(buf)
+      else
+        ok, message = preview.start(buf, args.value)
+      end
+      if not ok then
+        report(message)
+      end
+    end,
+  },
 }
 
 ---@param lead string The word typed so far

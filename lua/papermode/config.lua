@@ -30,6 +30,7 @@ local M = {}
 ---@field grammar papermode.Grammar|false Check the grammar with LTeX+; false turns it off
 ---@field ignore string[] Extra Lua patterns for text that is not checked
 ---@field project_spell_dir string|false Folder with the project's word lists and dismissed problems; false turns it off
+---@field default_output string Output format of the live output, such as "html", "pdf" or "typst"
 ---@field keymaps papermode.Keymaps Keys to set while the mode is on
 
 -- Same fields, all optional: what the user passes to setup()
@@ -41,6 +42,7 @@ local M = {}
 ---@field grammar? papermode.GrammarOpts|boolean
 ---@field ignore? string[]
 ---@field project_spell_dir? string|false
+---@field default_output? string
 ---@field keymaps? papermode.Keymaps
 
 ---@type papermode.Config
@@ -52,6 +54,7 @@ M.defaults = {
   grammar = false,
   ignore = {},
   project_spell_dir = ".spell",
+  default_output = "html",
   keymaps = {},
 }
 
@@ -139,6 +142,9 @@ local function validate(cfg)
   vim.validate("completion", cfg.completion, "boolean")
   vim.validate("ignore", cfg.ignore, is_pattern_list, "a list of valid Lua patterns")
   vim.validate("project_spell_dir", cfg.project_spell_dir, is_name_or_false, "a folder name or false")
+  vim.validate("default_output", cfg.default_output, function(v)
+    return type(v) == "string" and v:find("^%w[%w_+-]*$") ~= nil
+  end, 'an output format such as "html"')
   validate_grammar(cfg.grammar)
   validate_keymaps(cfg.keymaps)
 end

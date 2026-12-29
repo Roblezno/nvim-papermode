@@ -8,14 +8,20 @@ local M = {}
 ---@field from integer First byte, 1-based
 ---@field to integer Last byte, included
 
+--- Whether a buffer holds a markdown document, Quarto's included
+---@param buf integer
+---@return boolean
+function M.is_markdown(buf)
+  local filetype = vim.bo[buf].filetype
+  return vim.tbl_contains({ "markdown", "quarto", "rmd", "pandoc" }, filetype)
+    or vim.treesitter.language.get_lang(filetype) == "markdown"
+end
+
 --- The parser of a buffer with a markdown document, or nil when it holds something else or there is no parser
 ---@param buf integer
 ---@return vim.treesitter.LanguageTree?
 function M.parser(buf)
-  local filetype = vim.bo[buf].filetype
-  local is_markdown = vim.tbl_contains({ "markdown", "quarto", "rmd", "pandoc" }, filetype)
-    or vim.treesitter.language.get_lang(filetype) == "markdown"
-  if not is_markdown then
+  if not M.is_markdown(buf) then
     return nil
   end
   -- By name, because Quarto has no parser of its own
