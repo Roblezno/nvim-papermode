@@ -8,6 +8,7 @@ local M = {}
 ---@field toggle? string Turn the mode on or off. The only one that also works with the mode off
 ---@field format? string Wrap the document, or the selection
 ---@field lang? string Choose the document language
+---@field grammar? string Check the grammar, in a language chosen in a menu
 ---@field fix? string Fix the last typo
 ---@field correct? string Open the correction menu
 ---@field add_personal? string Add the word under the cursor to the personal list
@@ -18,10 +19,14 @@ local M = {}
 
 -- How the grammar is checked
 ---@class papermode.Grammar
+---@field start "manual"|"auto" Check a document when the user asks for it, or as soon as the mode is on
+---@field keep number Minutes that LTeX+ stays loaded after the last document; 0 stops it at once
 ---@field check "save"|"edit" When: on opening and saving, or also on every change
 ---@field memory integer Most memory for the documents in LTeX+, in MB. The whole program takes some 400 MB more
 
 ---@class papermode.GrammarOpts
+---@field start? "manual"|"auto"
+---@field keep? number
 ---@field check? "save"|"edit"
 ---@field memory? integer
 
@@ -30,7 +35,7 @@ local M = {}
 ---@field auto_format boolean Wrap prose while typing, and the edited paragraphs on save
 ---@field default_lang string|false Language of documents that don't declare one; false keeps 'spelllang'
 ---@field completion boolean Keep completion and auto-pairs quiet in prose
----@field grammar papermode.Grammar|false Check the grammar with LTeX+; false turns it off
+---@field grammar papermode.Grammar|false Let LTeX+ check the grammar; false turns it off
 ---@field ignore string[] Extra Lua patterns for text that is not checked
 ---@field project_spell_dir string|false Folder with the project's word lists and dismissed problems; false turns it off
 ---@field default_output string Output format of documents that don't declare one, such as "html", "pdf" or "typst"
@@ -64,6 +69,8 @@ M.defaults = {
 -- What grammar = true means, and the values that a table leaves out
 ---@type papermode.Grammar
 local grammar_defaults = {
+  start = "manual", -- the wrong language takes long to load, so the user confirms it first
+  keep = 10,
   check = "save",
   memory = 1024, -- 512 is enough for most languages, but German doesn't fit, and LTeX+ stops answering
 }
@@ -72,6 +79,7 @@ local actions = {
   "toggle",
   "format",
   "lang",
+  "grammar",
   "fix",
   "correct",
   "add_personal",
@@ -139,9 +147,15 @@ local function validate_grammar(grammar)
   end
   for name in pairs(grammar) do
     if grammar_defaults[name] == nil then
-      error(("grammar: unknown option %q. They are check, memory"):format(name), 0)
+      error(("grammar: unknown option %q. They are check, keep, memory, start"):format(name), 0)
     end
   end
+  vim.validate("grammar.start", grammar.start, function(v)
+    return v == "manual" or v == "auto"
+  end, '"manual" or "auto"')
+  vim.validate("grammar.keep", grammar.keep, function(v)
+    return type(v) == "number" and v >= 0 and v < math.huge
+  end, "a number of minutes, or 0")
   vim.validate("grammar.check", grammar.check, function(v)
     return v == "save" or v == "edit"
   end, '"save" or "edit"')

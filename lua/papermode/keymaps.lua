@@ -22,6 +22,7 @@ local actions = {
     { modes = { "x" }, rhs = ":Papermode format<CR>", desc = "Wrap the prose of the selection" },
   },
   lang = { { modes = { "n" }, rhs = "<Cmd>Papermode lang<CR>", desc = "Choose the document language" } },
+  grammar = { { modes = { "n" }, rhs = "<Cmd>Papermode grammar<CR>", desc = "Check the grammar" } },
   fix = {
     { modes = { "n" }, rhs = "<Cmd>Papermode fix<CR>", desc = "Fix the last typo" },
     -- A key that starts with a printable leader would make Neovim wait each time it is typed

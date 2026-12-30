@@ -13,6 +13,7 @@ local M = {}
 ---@field chosen? string Language set by hand, which wins over the document's until the mode ends
 ---@field applied? string Last 'spelllang' set here
 ---@field code? string The language it comes from, as the user or the document wrote it
+---@field origin? "chosen"|"header"|"default_lang" Where that language was found
 ---@field on_change? fun(buf: integer) Called after the language changes
 
 ---@type table<integer, papermode.SpellingState>
@@ -36,6 +37,14 @@ function M.code(buf)
   local state = attached[buf]
   local spelllang = M.lang(buf)
   return state and state.code and state.applied == spelllang and state.code or spelllang
+end
+
+--- Where the language of M.code() comes from, to tell the user
+---@param buf integer
+---@return "chosen"|"header"|"default_lang"|"spelllang"
+function M.origin(buf)
+  local state = attached[buf]
+  return state and state.origin and state.applied == M.lang(buf) and state.origin or "spelllang"
 end
 
 --- The `lang:` of the YAML header
@@ -125,7 +134,8 @@ end
 ---@return boolean ok
 local function refresh(buf, force)
   local state = attached[buf]
-  local lang = state.chosen or declared_lang(buf) or config.options.default_lang
+  local declared = not state.chosen and declared_lang(buf) or nil
+  local lang = state.chosen or declared or config.options.default_lang
   local spelllang = lang and to_spelllang(lang) or state.original
   -- When the document's language is the same, a 'spelllang' that the user has changed meanwhile is kept
   if spelllang ~= state.applied or force then
@@ -137,6 +147,7 @@ local function refresh(buf, force)
     warn_if_missing(buf, spelllang)
   end
   wordlists.update(buf, languages_of(spelllang), force)
+  state.origin = state.chosen and "chosen" or declared and "header" or lang and "default_lang" or nil
   local code = lang or nil -- default_lang can be false
   if code ~= state.code then
     state.code = code

@@ -56,14 +56,32 @@ local function echo(status, text, id)
   return vim.api.nvim_echo({ { text, is_error and "ErrorMsg" or nil } }, is_error, opts)
 end
 
+--- The text and the details that fit in the line of messages. With more, Neovim would ask to press ENTER
+---@param text string
+---@param details string[]
+---@return string
+local function fit(text, details)
+  for _, detail in ipairs(details) do
+    local longer = text .. ". " .. detail
+    if vim.api.nvim_strwidth("Papermode: " .. longer) > vim.v.echospace then
+      break
+    end
+    text = longer
+  end
+  return text
+end
+
 --- Show that something is loading, until finish() is called
 ---@param name string Such as "grammar". If it was already loading, the new text takes the place of the previous one
 ---@param text string
-function M.start(name, text)
+---@param details? string[] Shown after the text if there is room, so the most important one goes first
+function M.start(name, text, details)
+  details = details or {}
   local progress = current[name] or { in_snacks = M.has_snacks() }
   current[name] = progress
   if progress.in_snacks then
     local started = vim.uv.hrtime()
+    text = table.concat({ text, unpack(details) }, "\n")
     notify(name, text, "info", {
       timeout = false,
       -- snacks.nvim calls it each time it draws the notification, which is what moves the bar
@@ -73,7 +91,7 @@ function M.start(name, text)
       end,
     })
   else
-    progress.id = echo("running", text, progress.id)
+    progress.id = echo("running", fit(text, details), progress.id)
   end
 
   vim.api.nvim_create_autocmd("VimLeavePre", {
