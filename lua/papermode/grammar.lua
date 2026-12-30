@@ -477,15 +477,23 @@ function M.recheck(buf)
   end
 end
 
+--- The language that LTeX+ has in memory, or nil if it is not running
+---@return string?
+function M.loaded()
+  return client_id and loaded or nil
+end
+
 --- What happens with the grammar of a document in writing mode, for the health check
 ---@param buf integer
----@return "checked"|"other_language"|"not_running"|"unknown_language"|"no_file"|"unsupported" status
+---@return "checked"|"off"|"other_language"|"not_running"|"unknown_language"|"no_file"|"unsupported" status
 ---@return string? language The one that LTeX+ is checking now
 function M.status(buf)
   if not language_id(buf) then
     return "unsupported"
   elseif not is_file(buf) then
     return "no_file"
+  elseif not attached[buf] then
+    return "off"
   end
   local language = M.language(buf)
   if not language then
