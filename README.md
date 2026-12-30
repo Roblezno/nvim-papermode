@@ -23,7 +23,7 @@ where you want it, and your code buffers stay as they are.
 
 ## Requirements
 
-- Neovim 0.12 or newer. I develop it on 0.13 and haven't tested it on 0.12 yet
+- Neovim 0.12 or newer. I develop it on 0.13, and also test it on 0.12
 - A dictionary for each language you write in. English comes with Neovim, which offers to download the others the first
   time you need them (`:help spell-load`)
 - Optional: `ltex-ls-plus` in your `PATH`, if you want [grammar checking](#grammar)
