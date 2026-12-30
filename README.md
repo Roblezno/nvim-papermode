@@ -12,7 +12,8 @@ where you want it, and your code buffers stay as they are.
 - Fixes the last typo without moving your cursor, or shows you a menu of suggestions
 - Completes words from your dictionaries and word lists when you ask for it, with
   [blink.cmp](https://github.com/saghen/blink.cmp)
-- Can also check grammar and style with [LTeX+](https://github.com/ltex-plus/ltex-ls-plus), which runs on your computer
+- Checks grammar and style when you ask for it, with [LTeX+](https://github.com/ltex-plus/ltex-ls-plus), which runs on
+  your computer
 - Shows the real HTML or PDF of your document next to Neovim, and updates it every time you save, with
   [Quarto](https://quarto.org) or LaTeX
 - Remembers the words you accept, in a personal list or in a project list you can share with your co-authors
@@ -63,6 +64,8 @@ Open a document and run `:Papermode`. It never turns on by itself.
 | `:Papermode fix` | Replace the last typo before the cursor, in the same paragraph, with the first suggestion |
 | `:Papermode correct` | Open a menu for the typo under the cursor, or the last one before it, to correct it or add it to a word list |
 | `:Papermode lang [language]` | Check the document in another language until you turn the mode off. Leave the language out to pick it from a menu |
+| `:Papermode grammar [language]` | [Check the grammar](#grammar) of the document. Leave the language out to pick it from a menu |
+| `:Papermode grammar off` | Stop checking the grammar of the document |
 | `:Papermode add personal` | Accept the word under the cursor in all your documents |
 | `:Papermode add project` | Accept the word under the cursor in this project, which needs a `.spell` folder (see [Word lists](#word-lists)) |
 | `:Papermode preview [output format]` | Open the [live output](#live-output), or open it again if you closed it |
@@ -84,7 +87,7 @@ require("papermode").setup({
   auto_format = true,           -- wrap while typing, and the edited paragraphs on save
   default_lang = false,         -- language of documents that don't declare one, such as "es"; false uses 'spelllang'
   completion = true,            -- keep completion and auto-pairs quiet in prose
-  grammar = false,              -- check the grammar with LTeX+: true, or a table, see Grammar below
+  grammar = false,              -- true lets you check the grammar with LTeX+, or pass a table, see Grammar below
   ignore = {},                  -- extra Lua patterns for text that is not checked, such as "%u[%u%d]+" for acronyms
   project_spell_dir = ".spell", -- folder with the project's word lists and dismissed problems; false turns it off
   default_output = "html",      -- output format of documents that don't declare one, such as "pdf" or "typst"
@@ -103,6 +106,7 @@ require("papermode").setup({
     toggle = "<leader>ww",
     format = "<leader>wf", -- the document, or the selection in visual mode
     lang = "<leader>wl",
+    grammar = "<leader>wg",
     fix = "<leader>wx",
     correct = "<leader>wc",
     add_personal = "<leader>wa",
@@ -116,9 +120,9 @@ require("papermode").setup({
 
 `toggle` works in every buffer, and the other keys only exist while the mode is on.
 
-If you'd rather map them yourself, there are `<Plug>` mappings: `<Plug>(papermode-toggle)`, `-format`, `-lang`, `-fix`,
-`-correct`, `-add-personal`, `-add-project`, `-preview`, `-preview-menu` and `-preview-stop`. The `fix` one also works
-in insert mode, so you can correct a typo and keep typing:
+If you'd rather map them yourself, there are `<Plug>` mappings: `<Plug>(papermode-toggle)`, `-format`, `-lang`,
+`-grammar`, `-fix`, `-correct`, `-add-personal`, `-add-project`, `-preview`, `-preview-menu` and `-preview-stop`. The `fix`
+one also works in insert mode, so you can correct a typo and keep typing:
 
 ```lua
 vim.keymap.set("i", "<M-x>", "<Plug>(papermode-fix)")
@@ -169,7 +173,7 @@ require("snacks").setup({
 
 The plugin uses the first of these that is set:
 
-1. The language you chose with `:Papermode lang`
+1. The language you chose with `:Papermode lang` or `:Papermode grammar`
 2. The `lang:` field of the document's YAML header, such as `lang: es` or `lang: en-GB`
 3. The `default_lang` option
 4. Neovim's `'spelllang'`
@@ -205,7 +209,7 @@ couple of seconds and about 10 MB of memory.
 
 ## Grammar
 
-Grammar checking is off by default because it needs an external program and around 1 GB of memory. To turn it on:
+Grammar checking is off by default because it needs an external program and around 1 GB of memory. To set it up:
 
 1. Install `ltex-ls-plus`. The easy way is `:MasonInstall ltex-ls-plus`, if you use
    [Mason](https://github.com/mason-org/mason.nvim), because it includes Java
@@ -214,15 +218,27 @@ Grammar checking is off by default because it needs an external program and arou
 ```lua
 require("papermode").setup({
   grammar = {
-    check = "save", -- on opening and saving; "edit" checks on every change too
-    memory = 1024,  -- most memory for the documents, in MB. The whole program takes some 400 MB more
+    start = "manual", -- when you ask for it; "auto" starts with the mode
+    keep = 10,        -- minutes that LTeX+ stays loaded after the last document; 0 stops it at once
+    check = "save",   -- on opening and saving; "edit" checks on every change too
+    memory = 1024,    -- most memory for the documents, in MB. The whole program takes some 400 MB more
   },
 })
 ```
 
-The plugin starts LTeX+ when you turn the mode on and stops it after the last document. If you also enable LTeX+ in your
-LSP configuration, you'll see every problem twice. The first check takes around 10 seconds, and later ones are much
-faster. While LTeX+ loads you'll see a progress bar if you have [snacks.nvim](#snacksnvim), or a message if you don't.
+Then turn the mode on in a document and run `:Papermode grammar`. A menu asks for the language, with the one of the
+document first, and tells you where it comes from. `:Papermode grammar es` skips the menu. The language you pick is used
+for the typos too, until you turn the mode off.
+
+The first check is slow, because LTeX+ has to load the language and read the whole document. The longer the document,
+the longer it takes: about 14 seconds in a Spanish one of 22,000 words. You can keep writing meanwhile. You'll see a
+progress bar if you have [snacks.nvim](#snacksnvim), or a message if you don't. After that, each save only takes a
+moment.
+
+`:Papermode grammar off` or turning the mode off takes the marks away, but LTeX+ stays loaded for 10 minutes. If you
+come back to the document in that time, it only takes a few seconds. Closing Neovim stops LTeX+ too.
+
+If you also enable LTeX+ in your LSP configuration, you'll see every problem twice.
 
 Problems show up as normal Neovim diagnostics, and you fix them with code actions (`gra` by default). LTeX+ doesn't mark
 typos here, since the spell checker already does.
