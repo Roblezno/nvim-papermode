@@ -96,7 +96,19 @@ local function check_grammar()
   else
     vim.health.info("The notifier of snacks.nvim is not on or not loaded yet: a message shows that LTeX+ is loading")
   end
+  if options.start == "manual" then
+    vim.health.info("Documents are checked when you ask for it, with :Papermode grammar")
+  else
+    vim.health.info("Documents are checked as soon as writing mode is on")
+  end
   vim.health.info(("Checked %s, with up to %d MB for the documents"):format(moments[options.check], options.memory))
+  local language = grammar.loaded()
+  vim.health.info(
+    ("LTeX+ is %s. It stops %s"):format(
+      language and ("loaded now, in " .. language) or "not loaded now",
+      options.keep == 0 and "with the last document" or ("%g minutes after the last document"):format(options.keep)
+    )
+  )
 end
 
 --- Report a program that only the live output needs, so not having it is not a problem
@@ -155,6 +167,8 @@ local function check_document_grammar(buf, name)
   local status, language = grammar.status(buf)
   if status == "checked" then
     vim.health.ok(("%s: grammar checked in %s"):format(name, language))
+  elseif status == "off" then
+    vim.health.info(("%s: grammar not checked. Turn it on with :Papermode grammar"):format(name))
   elseif status == "other_language" then
     vim.health.info(
       ("%s: grammar not checked now, LTeX+ is busy with %s. Save the document to check it"):format(name, language)
@@ -162,7 +176,7 @@ local function check_document_grammar(buf, name)
   elseif status == "unknown_language" then
     vim.health.warn(("%s: grammar not checked, LTeX+ doesn't know its language"):format(name))
   elseif status == "no_file" then
-    vim.health.info(("%s: grammar not checked until the document is saved to a file"):format(name))
+    vim.health.info(("%s: grammar can't be checked until the document is saved to a file"):format(name))
   elseif status == "unsupported" then
     vim.health.info(("%s: grammar not checked, LTeX+ doesn't know this kind of document"):format(name))
   elseif vim.fn.executable(grammar.program) == 1 then

@@ -1,5 +1,6 @@
--- Checks the grammar and the style with LTeX+, a language server that runs outside Neovim, while writing mode is on. The
--- problems it finds are Neovim's diagnostics, and its fixes are code actions. Typos are left to Neovim's spell checker
+-- Checks the grammar and the style with LTeX+, a language server that runs outside Neovim, in the documents in writing
+-- mode where the user asks for it. The problems it finds are Neovim's diagnostics, and its fixes are code actions. Typos
+-- are left to Neovim's spell checker
 -- HELP: :help vim.lsp.start(), :help vim.diagnostic, :help gra
 
 local autocmd = require("papermode.autocmd")
@@ -49,6 +50,7 @@ local default_regions = { de = "de-DE", en = "en-US" }
 -- What Java exits with when its memory is full
 local out_of_memory = 3
 
+-- The documents where the grammar check is on
 ---@type table<integer, true>
 local attached = {}
 
@@ -57,6 +59,15 @@ local client_id ---@type integer?
 
 -- The only language it checks. LTeX+ keeps in memory every language it has used, so another one needs a new server
 local loaded ---@type string?
+
+-- Whether it has already checked a document, so the next ones don't have to wait for the language
+local ready = false
+
+-- The document whose first check is being shown as progress
+local waiting ---@type integer?
+
+-- Stops LTeX+ some time after the last document
+local idle_timer ---@type uv.uv_timer_t?
 
 local warned = {} ---@type table<string, true>
 
@@ -82,18 +93,24 @@ local function warn_once(message)
   end
 end
 
---- The language of a document as LTeX+ writes it, or nil if it doesn't know it. LTeX+ only takes one, so it is the first
---- when the typos are checked in several
----@param buf integer
+--- A language as LTeX+ writes it, or nil if it doesn't know it. LTeX+ only takes one, so it is the first of several
+---@param codes string Such as "es" or "en-GB", or several separated by commas
 ---@return string?
-function M.language(buf)
-  local code = vim.trim(vim.split(spelling.code(buf), ",", { plain = true })[1])
+local function to_ltex(codes)
+  local code = vim.trim(vim.split(codes, ",", { plain = true })[1])
   local language, region = code:lower():match("^(%a+)[-_]?(%a*)")
   if not (language and languages[language]) then
     return nil
   end
   local full = language .. "-" .. region:upper()
   return regions[full] and full or default_regions[language] or language
+end
+
+--- The language of a document as LTeX+ writes it, or nil if it doesn't know it
+---@param buf integer
+---@return string?
+function M.language(buf)
+  return to_ltex(spelling.code(buf))
 end
 
 --- The same, with a warning if LTeX+ doesn't know it
@@ -105,6 +122,12 @@ local function language_or_warn(buf)
     warn_once((" in %q, LTeX+ doesn't know that language"):format(spelling.code(buf)))
   end
   return language
+end
+
+--- What :Papermode grammar can be given
+---@return string[]
+function M.languages()
+  return vim.list_extend(vim.tbl_keys(languages), vim.tbl_keys(regions))
 end
 
 ---@param buf integer
@@ -236,7 +259,11 @@ local handlers = {
     if not buf or ctx.client_id ~= client_id then
       return
     end
-    progress.finish("grammar", "success", ("Grammar ready (%s)"):format(loaded))
+    ready = true
+    if waiting == buf then
+      waiting = nil
+      progress.finish("grammar", "success", ("Grammar ready (%s)"):format(loaded))
+    end
     -- They are updated a moment after typing, and the text that was checked can be newer
     ignore.refresh(buf)
     params.diagnostics = vim.tbl_filter(function(problem)
@@ -246,17 +273,50 @@ local handlers = {
   end,
 }
 
---- Stop LTeX+, which also takes its marks away from the documents
-local function stop()
-  local client = client_id and vim.lsp.get_client_by_id(client_id)
-  client_id, loaded = nil, nil
+--- Take the progress away, because its document is not going to be checked
+local function cancel_progress()
+  waiting = nil
   -- Later, because Neovim can show the messages of a typed command in another place, and the first one would stay
   vim.schedule(function()
-    -- With another language, the same message goes on
-    if not client_id then
+    -- With another document or language, the same message goes on
+    if not waiting then
       progress.finish("grammar", "cancel", "Grammar check stopped")
     end
   end)
+end
+
+--- Show that a document is being checked for the first time, until its problems arrive
+---@param buf integer
+---@param language string
+local function show_progress(buf, language)
+  if waiting then
+    return
+  end
+  waiting = buf
+  local text = ready and "Checking grammar (%s)" or "Loading grammar (%s)"
+  local details = not ready and { "The first check can take a while", "You can keep writing" } or nil
+  -- Later, because after the message of :write it would need a second line, and Neovim would ask to press ENTER
+  vim.schedule(function()
+    if waiting == buf then
+      progress.start("grammar", text:format(language), details)
+    end
+  end)
+end
+
+local function cancel_idle()
+  if idle_timer then
+    idle_timer:stop()
+    idle_timer:close()
+    idle_timer = nil
+  end
+end
+
+--- Stop LTeX+, which also takes its marks away from the documents
+local function stop()
+  local client = client_id and vim.lsp.get_client_by_id(client_id)
+  client_id, loaded, ready = nil, nil, false
+  cancel_idle()
+  cancel_progress()
   if not client then
     return
   end
@@ -265,6 +325,31 @@ local function stop()
   end
   -- It has nothing to save, and in the middle of a check it would take long to end
   client:stop(1000)
+end
+
+--- Stop LTeX+ if it has no documents left, at once or after the minutes of the options. Loading it again takes long, and
+--- while it is loaded it remembers the sentences that it has checked
+local function stop_if_idle()
+  -- The ones left can all be in another language
+  if not client_id or vim.iter(pairs(attached)):any(is_connected) then
+    return
+  end
+  local options = config.options.grammar
+  local keep = options and options.keep or 0
+  if keep == 0 then
+    stop()
+    return
+  end
+  cancel_idle()
+  local timer ---@type uv.uv_timer_t
+  timer = vim.defer_fn(function()
+    -- It can have been cancelled when it had already ended. Neovim closes the ones that end
+    if idle_timer == timer then
+      idle_timer = nil
+      stop()
+    end
+  end, math.ceil(keep * 60000))
+  idle_timer = timer
 end
 
 --- Save what the user has dismissed in the menu of code actions, and check again without it
@@ -317,7 +402,10 @@ local function connect(buf)
     stop()
     loaded = language
   end
-  local is_new = client_id == nil
+  if client_id == nil then
+    ready = false
+  end
+  local was_connected = is_connected(buf)
   local id = vim.lsp.start({
     name = "papermode-grammar",
     cmd = function(dispatchers)
@@ -337,10 +425,10 @@ local function connect(buf)
         end)
       end
       if client_id == exited then
-        client_id = nil
+        client_id, waiting = nil, nil
         vim.schedule(function()
           -- Another one can have started meanwhile
-          if not client_id then
+          if not waiting then
             progress.finish("grammar", "failed", "LTeX+ has stopped with an error")
           end
         end)
@@ -354,13 +442,11 @@ local function connect(buf)
   })
   -- If this document fails, the server can still be running for the others
   client_id = id or client_id
-  if id and is_new then
-    -- Later, because after the message of :write it would need a second line, and Neovim would ask to press ENTER
-    vim.schedule(function()
-      if client_id == id then
-        progress.start("grammar", ("Loading grammar (%s)"):format(language))
-      end
-    end)
+  if id then
+    cancel_idle()
+    if not was_connected then
+      show_progress(buf, language)
+    end
   end
 end
 
@@ -391,15 +477,23 @@ function M.recheck(buf)
   end
 end
 
+--- The language that LTeX+ has in memory, or nil if it is not running
+---@return string?
+function M.loaded()
+  return client_id and loaded or nil
+end
+
 --- What happens with the grammar of a document in writing mode, for the health check
 ---@param buf integer
----@return "checked"|"other_language"|"not_running"|"unknown_language"|"no_file"|"unsupported" status
+---@return "checked"|"off"|"other_language"|"not_running"|"unknown_language"|"no_file"|"unsupported" status
 ---@return string? language The one that LTeX+ is checking now
 function M.status(buf)
   if not language_id(buf) then
     return "unsupported"
   elseif not is_file(buf) then
     return "no_file"
+  elseif not attached[buf] then
+    return "off"
   end
   local language = M.language(buf)
   if not language then
@@ -412,16 +506,16 @@ function M.status(buf)
   return "not_running"
 end
 
---- Take a document back from LTeX+, which is stopped after the last one that it checks
+--- Take a document back from LTeX+
 ---@param buf integer
 local function disconnect(buf)
   if client_id and is_connected(buf) then
     vim.lsp.buf_detach_client(buf, client_id)
   end
-  -- The ones left can all be in another language
-  if not vim.iter(pairs(attached)):any(is_connected) then
-    stop()
+  if waiting == buf then
+    cancel_progress()
   end
+  stop_if_idle()
 end
 
 ---@param buf integer
@@ -430,12 +524,8 @@ local function create_group(buf)
   return vim.api.nvim_create_augroup("papermode.grammar." .. buf, { clear = true })
 end
 
---- Start checking the grammar of a buffer
 ---@param buf integer
-function M.attach(buf)
-  if attached[buf] or not config.options.grammar then
-    return
-  end
+local function start(buf)
   attached[buf] = true
   connect(buf)
 
@@ -450,6 +540,15 @@ function M.attach(buf)
       connect(buf)
     end
   )
+end
+
+--- Check the grammar of a buffer from the start of the mode, if the options say so
+---@param buf integer
+function M.attach(buf)
+  local options = config.options.grammar
+  if options and options.start == "auto" and not attached[buf] then
+    start(buf)
+  end
 end
 
 --- Follow the options, which another setup() can have changed, in a buffer in writing mode
@@ -471,6 +570,114 @@ function M.detach(buf)
   attached[buf] = nil
   vim.api.nvim_del_augroup_by_id(create_group(buf))
   disconnect(buf)
+end
+
+--- Why the grammar of a buffer can't be checked, or nil if it can
+---@param buf integer
+---@return string?
+local function find_obstacle(buf)
+  if not (vim.api.nvim_buf_is_valid(buf) and vim.b[buf].papermode) then
+    return "turn writing mode on before checking the grammar"
+  elseif not config.options.grammar then
+    return "the grammar check is turned off in setup(). Set grammar = true"
+  elseif not language_id(buf) then
+    return "LTeX+ doesn't know this kind of document"
+  elseif not is_file(buf) then
+    return "save the document to a file before checking the grammar"
+  elseif vim.fn.executable(M.program) == 0 then
+    return ("%s is not installed or not in the PATH"):format(M.program)
+  end
+end
+
+--- Turn the grammar check on in a buffer, until the mode ends
+---@param buf integer
+---@param lang? string A language for the document, which its typos are checked in too. Without it, the one it has now
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.enable(buf, lang)
+  local obstacle = find_obstacle(buf)
+  if obstacle then
+    return false, obstacle
+  end
+  local code = lang or spelling.code(buf)
+  if not to_ltex(code) then
+    return false, ("LTeX+ doesn't know the language %q"):format(code)
+  end
+  -- Choosing the language that the document already has would make it stop following its header
+  if code ~= spelling.code(buf) then
+    local ok, message = spelling.set_lang(buf, code)
+    if not ok then
+      return false, message
+    end
+  end
+  if attached[buf] then
+    -- It can have lost LTeX+ to a document in another language
+    connect(buf)
+  else
+    start(buf)
+  end
+  return true
+end
+
+local origins = {
+  chosen = "chosen before",
+  header = "from the header of the document",
+  default_lang = "from default_lang",
+  spelllang = "from 'spelllang'",
+}
+
+--- Turn the grammar check on, in a language chosen in a menu. The one of the document goes first, and the others are the
+--- ones that have a dictionary
+---@param buf integer
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.choose(buf)
+  local obstacle = find_obstacle(buf)
+  if obstacle then
+    return false, obstacle
+  end
+  local current = spelling.code(buf)
+  local detected = to_ltex(current)
+  local items = detected and { current } or {}
+  for _, name in ipairs(spelling.installed()) do
+    if to_ltex(name) and to_ltex(name) ~= detected then
+      table.insert(items, name)
+    end
+  end
+  vim.ui.select(items, {
+    prompt = "Check the grammar in:",
+    kind = "papermode.grammar",
+    format_item = function(item)
+      return detected and item == current and ("%s (%s)"):format(detected, origins[spelling.origin(buf)]) or item
+    end,
+  }, function(lang)
+    if not lang then
+      return
+    end
+    -- The mode can end while the menu is open
+    local ok, message = M.enable(buf, lang)
+    if not ok then
+      vim.notify("Papermode: " .. message, vim.log.levels.ERROR)
+    end
+  end)
+  return true
+end
+
+--- Turn the grammar check off in a buffer
+---@param buf integer
+---@return boolean ok
+---@return string? message Why it couldn't be done
+function M.disable(buf)
+  if not attached[buf] then
+    return false, "the grammar of this document is not being checked"
+  end
+  M.detach(buf)
+  return true
+end
+
+--- Follow the options in an LTeX+ without documents, which another setup() can have to stop
+function M.setup()
+  stop_if_idle()
 end
 
 return M

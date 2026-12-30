@@ -195,6 +195,7 @@ function M.setup()
       grammar.update(buf)
     end
   end
+  grammar.setup()
   local group = vim.api.nvim_create_augroup("papermode.mode", { clear = true })
   vim.api.nvim_create_autocmd("BufWinEnter", {
     group = group,

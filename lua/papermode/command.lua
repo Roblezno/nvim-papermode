@@ -94,6 +94,28 @@ local subcommands = {
       end
     end,
   },
+  grammar = {
+    value = "a language, or off",
+    optional = true,
+    complete = function()
+      return vim.list_extend({ "off" }, require("papermode.grammar").languages())
+    end,
+    run = function(args)
+      local grammar = require("papermode.grammar")
+      local buf = vim.api.nvim_get_current_buf()
+      local ok, message
+      if args.value == "off" then
+        ok, message = grammar.disable(buf)
+      elseif args.value then
+        ok, message = grammar.enable(buf, args.value)
+      else
+        ok, message = grammar.choose(buf)
+      end
+      if not ok then
+        report(message)
+      end
+    end,
+  },
   preview = {
     value = "an output format, menu, log or stop",
     optional = true,
